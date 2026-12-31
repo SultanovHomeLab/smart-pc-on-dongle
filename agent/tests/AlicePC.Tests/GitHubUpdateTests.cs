@@ -154,6 +154,7 @@ public class GitHubUpdateTests
         Assert.Equal("0.7.8", info.Version);
         Assert.Equal("Agent update", info.Notes);
         Assert.Equal(SetupUrl, info.SetupUrl);
+        Assert.Null(info.SetupFallbackUrl); // v0.7.9: the optional fallback mirror is absent in the 0.7.7/0.7.8-shaped feed
         Assert.Equal(63_000_000, info.SetupSize);
         Assert.Equal(sha, info.SetupSha256);
         Assert.Null(info.ExeUrl);
@@ -170,6 +171,39 @@ public class GitHubUpdateTests
         Assert.Equal(ExeUrl, parsed.ExeUrl);
         Assert.Equal(67_526_684, parsed.ExeSize);
         Assert.Equal(exeSha.ToLowerInvariant(), parsed.ExeSha256);
+    }
+
+    [Fact]
+    public void AgentFeed_ParsesTheOptionalSetupFallbackUrl_AndRejectsAnInvalidOne()
+    {
+        // v0.7.9: setup_fallback_url is optional; a valid absolute https:// URL is kept, and the primary
+        // setup_url is untouched (the downloader tries setup_url first, then the fallback).
+        var sha = new string('a', 64);
+        var feed = AgentJson("0.7.9", 62_830_959, sha, ",\"setup_fallback_url\":\"" + SetupUrl + "\"");
+        var info = AgentUpdateFeed.TryParse(feed, out var error);
+        Assert.NotNull(info);
+        Assert.Equal(string.Empty, error);
+        Assert.Equal(SetupUrl, info!.SetupFallbackUrl);
+        Assert.Equal(SetupUrl, info.SetupUrl);
+
+        // An empty fallback = no fallback (accepted), a non-https / garbage one → the whole feed is invalid.
+        var empty = AgentUpdateFeed.TryParse(AgentJson("0.7.9", 62_830_959, sha, ",\"setup_fallback_url\":\"\""), out _);
+        Assert.NotNull(empty);
+        Assert.Null(empty!.SetupFallbackUrl);
+        foreach (var bad in new[] { "http://example.org/setup.exe", "not a url", "ftp://example.org/setup.exe", "https://" })
+        {
+            var rejected = AgentUpdateFeed.TryParse(AgentJson("0.7.9", 62_830_959, sha, ",\"setup_fallback_url\":\"" + bad + "\""), out var badError);
+            Assert.Null(rejected);
+            Assert.Contains("setup_fallback_url", badError);
+        }
+
+        // v0.7.9 (M1 of the 0.7.9 review): the feed field itself keeps its 500-char limit (the relaxed rule is for signed
+        // redirect targets only, never for the feed) — a longer https setup_fallback_url invalidates the feed.
+        var longFallback = "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.9/" + new string('a', 520) + ".exe";
+        Assert.True(longFallback.Length > AgentUpdateFeed.MaxUrlLength);
+        var rejectedLong = AgentUpdateFeed.TryParse(AgentJson("0.7.9", 62_830_959, sha, ",\"setup_fallback_url\":\"" + longFallback + "\""), out var longError);
+        Assert.Null(rejectedLong);
+        Assert.Contains("setup_fallback_url", longError);
     }
 
     [Theory]
@@ -189,6 +223,9 @@ public class GitHubUpdateTests
     // v0.7.8 (N4 of the 0.7.7 review): a SHA with a trailing newline must be rejected by the parser itself (\A...\z).
     [InlineData("{\"schemaVersion\":1,\"version\":\"0.7.8\",\"setup_url\":\"" + SetupUrl + "\",\"setup_size\":63000000,\"setup_sha256\":\"" + SetupShaPlaceholder + "\\n\"}")]
     [InlineData("{\"schemaVersion\":1,\"version\":\"0.7.8\",\"setup_url\":\"" + SetupUrl + "\",\"setup_size\":63000000,\"setup_sha256\":\"" + SetupShaPlaceholder + "\",\"exe_url\":\"" + ExeUrl + "\",\"exe_size\":67526684,\"exe_sha256\":\"" + SetupShaPlaceholder + "\\n\"}")]
+    // v0.7.9: a non-https / malformed setup_fallback_url invalidates the feed.
+    [InlineData("{\"schemaVersion\":1,\"version\":\"0.7.9\",\"setup_url\":\"" + SetupUrl + "\",\"setup_fallback_url\":\"http://example.org/setup.exe\",\"setup_size\":63000000,\"setup_sha256\":\"" + SetupShaPlaceholder + "\"}")]
+    [InlineData("{\"schemaVersion\":1,\"version\":\"0.7.9\",\"setup_url\":\"" + SetupUrl + "\",\"setup_fallback_url\":\"nope\",\"setup_size\":63000000,\"setup_sha256\":\"" + SetupShaPlaceholder + "\"}")]
     public void AgentFeed_RejectsInvalidFeeds(string json)
     {
         var info = AgentUpdateFeed.TryParse(json, out var error);
@@ -227,6 +264,45 @@ public class GitHubUpdateTests
         Assert.False(AgentUpdateFeed.IsUsableHttpsUrl("https://example.org/setup.exe\nX"));
         Assert.False(AgentUpdateFeed.IsUsableHttpsUrl("https://example.org/" + new string('a', AgentUpdateFeed.MaxUrlLength)));
         Assert.False(AgentUpdateFeed.IsUsableHttpsUrl("ftp://example.org/setup.exe"));
+    }
+
+    [Fact]
+    public async Task AgentFeedCheck_CarriesTheLatestEntry_EvenWhenItIsNotNewer_AndCheckAsyncExposesIt()
+    {
+        // v0.7.9: Latest is the parsed feed entry whether or not it is newer — "Update agent from file…"
+        // compares the picked Setup with the published entry even when the installed agent is up to date. A failed
+        // check has no Latest: the file then cannot be verified and the user is warned.
+        var bytes = SetupBytes(1024 * 1024);
+        var feed = AgentJson("0.7.9", bytes.Length, Sha256Hex(bytes));
+        var handler = new StubHandler(request => request.RequestUri!.ToString() == GitHubUpdateFeed.AgentFeedUrl
+            ? Json(feed)
+            : new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        var newer = await GitHubUpdateChecker.CheckAgentAsync("0.7.8", handler);
+        Assert.True(newer.Checked);
+        Assert.Null(newer.Error);
+        Assert.Equal("0.7.9", newer.Agent!.Version);
+        Assert.Equal("0.7.9", newer.Latest!.Version);
+        Assert.Equal(Sha256Hex(bytes), newer.Latest.SetupSha256);
+
+        var same = await GitHubUpdateChecker.CheckAgentAsync("0.7.9", handler);
+        Assert.True(same.Checked);
+        Assert.Null(same.Agent);
+        Assert.Equal("0.7.9", same.Latest!.Version);
+
+        var failed = await GitHubUpdateChecker.CheckAgentAsync("0.7.9", new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        Assert.False(failed.Checked);
+        Assert.Null(failed.Agent);
+        Assert.Null(failed.Latest);
+        Assert.NotNull(failed.Error);
+
+        // CheckAsync exposes the same Latest entry in the availability snapshot (the firmware feed is 404 here — the
+        // agent part is independent of it).
+        var check = await GitHubUpdateChecker.CheckAsync("0.7.9", "0.7.5", handler: handler);
+        Assert.True(check.AgentChecked);
+        Assert.Null(check.Agent);
+        Assert.Equal("0.7.9", check.AgentLatest!.Version);
+        Assert.Equal(Sha256Hex(bytes), check.AgentLatest.SetupSha256);
     }
 
     // ------------------------------------------------------------------ firmware feed shape
@@ -431,13 +507,15 @@ public class GitHubUpdateTests
         using var dir = new TempDir();
         var handler = Routing(setup: bytes);
 
+        // v0.7.9: the multi-part downloader probes Range first: GET bytes=0-0 (200 here — the stub ignores
+        // Range → single stream), then one plain GET. Both go to the same SetupUrl.
         var path = await AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, log, dir.Path, handler);
         Assert.Equal(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe"), path);
         Assert.True(File.Exists(path));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
         Assert.False(File.Exists(path + ".part"));
-        Assert.Single(handler.Requests);
-        Assert.Equal(SetupUrl, handler.Requests[0]);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, r => Assert.Equal(SetupUrl, r));
         Assert.Contains("AGENT_UPDATE download start", log.All);
         Assert.Contains("AGENT_UPDATE download done", log.All);
 
@@ -465,7 +543,8 @@ public class GitHubUpdateTests
         Assert.Equal("size_mismatch", sizeEx.Code);
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe")));
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe.part")));
-        Assert.Contains("AGENT_UPDATE size mismatch", log.All);
+        Assert.Contains("AGENT_UPDATE download failed code=size_mismatch", log.All);
+        Assert.Contains("code=size_mismatch", log.All);
 
         // Same size, different bytes → sha_mismatch (the feed's SHA-256 is the authority), nothing left behind.
         var wrongBytes = SetupBytes(seed: 9);
@@ -474,13 +553,14 @@ public class GitHubUpdateTests
         Assert.Equal("sha_mismatch", shaEx.Code);
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe")));
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe.part")));
-        Assert.Contains("AGENT_UPDATE sha mismatch", log.All);
+        Assert.Contains("AGENT_UPDATE download failed code=sha_mismatch", log.All);
 
-        // The server sends more than the feed's setup_size → the streamed cap cuts it off as "too_large" → "download".
+        // The server sends more than the feed's setup_size → Content-Length / the streamed cap disagree with the feed →
+        // "size_mismatch" (the downloader verifies the exact size; nothing is moved into place).
         var longer = SetupBytes(bytes.Length + 16);
         var bigEx = await Assert.ThrowsAsync<AgentUpdateException>(() =>
             AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, log, dir.Path, Routing(setup: longer)));
-        Assert.Equal("download", bigEx.Code);
+        Assert.Equal("size_mismatch", bigEx.Code);
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe")));
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe.part")));
     }
@@ -527,15 +607,21 @@ public class GitHubUpdateTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
+        // v0.7.9: the timeout is the per-request IDLE timeout (no byte for that long → the request is
+        // retried; 3 attempts, then the mirror fails). The old whole-download 300 s timeout is gone; the overall
+        // deadline is 15 min. retryDelay keeps the 3 attempts fast in the test.
         var started = Stopwatch.StartNew();
         var ex = await Assert.ThrowsAsync<AgentUpdateException>(() =>
-            AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, log, dir.Path, handler, timeout: TimeSpan.FromMilliseconds(150)));
+            AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, log, dir.Path, handler, timeout: TimeSpan.FromMilliseconds(150), retryDelay: TimeSpan.FromMilliseconds(1)));
         started.Stop();
         Assert.Equal("timeout", ex.Code);
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(5), $"the download must respect its timeout (took {started.Elapsed.TotalSeconds:0.##} s)");
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe")));
         Assert.False(File.Exists(Path.Combine(dir.Path, "SmartPC-Setup-0.7.8.exe.part")));
+        Assert.Empty(Directory.GetFiles(dir.Path));
         Assert.Contains("AGENT_UPDATE download failed code=timeout", log.All);
+        Assert.Equal(3, handler.Requests.Count); // 3 probe attempts of the same Range: bytes=0-0, all to the primary URL
+        Assert.All(handler.Requests, r => Assert.Equal(SetupUrl, r));
     }
 
     // ------------------------------------------------------------------ installer: launch
@@ -683,7 +769,8 @@ public class GitHubUpdateTests
         var updateAgentStart = form.IndexOf("private async Task UpdateAgentAsync()", StringComparison.Ordinal);
         Assert.True(updateAgentStart > 0);
         var ask = form.IndexOf("DialogForm.Ask(", updateAgentStart, StringComparison.Ordinal);
-        var download = form.IndexOf("AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, _log)", updateAgentStart, StringComparison.Ordinal);
+        // v0.7.9: the call now passes the progress callback (the status line shows "Downloading: NN% (X / Y)").
+        var download = form.IndexOf("AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, _log, progress: progress)", updateAgentStart, StringComparison.Ordinal);
         var launch = form.IndexOf("AgentUpdateInstaller.TryLaunch(path", updateAgentStart, StringComparison.Ordinal);
         Assert.True(ask > updateAgentStart && download > ask && launch > download, "confirm → download+verify → launch");
         Assert.Contains("AgentUpdateRules.CanStart(", form);

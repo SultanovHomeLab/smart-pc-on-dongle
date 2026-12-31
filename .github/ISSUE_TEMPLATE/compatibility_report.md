@@ -24,7 +24,7 @@ Please do NOT attach personal data: MAC/IP addresses, SSID, the Wi-Fi token, con
 - **Версия прошивки донгла** (видно на вкладке «Статус» агента или в `@A|HELLO|fw=…`; например 0.7.5):
   - RU:
   - EN:
-- **Версия агента Smart PC** (например 0.7.8) и версия Windows:
+- **Версия агента Smart PC** (например 0.7.9) и версия Windows:
   - RU:
   - EN:
 

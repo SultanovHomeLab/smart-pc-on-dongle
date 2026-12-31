@@ -311,8 +311,14 @@ public class PairingRulesTests
         Assert.DoesNotContain("Обзор", L10n.Get("ru", "update.hint"));
         Assert.DoesNotContain("Browse", L10n.Get("en", "update.hint"));
         // The built-in image is for the board wizard, not for OTA — the board wizard strings stay.
-        Assert.Contains("Прошить новую плату", L10n.Get("ru", "flash.btnNew"));
-        Assert.Contains("Flash a new board", L10n.Get("en", "flash.btnNew"));
+        // v0.7.9 (UX): ONE wizard button for both modes ("Flash or restore the board…") instead of the old
+        // "Flash a new board" + "Restore my board" pair; the mode is chosen inside the wizard (flash.modeNew/modeRecovery).
+        Assert.Contains("Прошить или восстановить плату", L10n.Get("ru", "flash.btn"));
+        Assert.Contains("Flash or restore the board", L10n.Get("en", "flash.btn"));
+        Assert.False(L10n.HasKey("ru", "flash.btnNew"));
+        Assert.False(L10n.HasKey("en", "flash.btnNew"));
+        Assert.False(L10n.HasKey("ru", "flash.btnRecovery"));
+        Assert.False(L10n.HasKey("en", "flash.btnRecovery"));
         // "Update from file…" stays as the manual firmware path.
         Assert.Contains("Обновить из файла", L10n.Get("ru", "update.fromFile"));
         Assert.Contains("Update from file", L10n.Get("en", "update.fromFile"));

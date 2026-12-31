@@ -2,7 +2,7 @@
 
 **Home Lab / Smart PC On Dongle** — DIY-комплект из USB-донгла (ESP32‑S3 Super Mini, Matter over Wi‑Fi) и Windows-агента **Smart PC** донгл будит ПК (Wake-on-LAN по Wi‑Fi/Ethernet и USB HID), выключает его (гибернация / сон / выключение по выбранному режиму) и передаёт в «Дом с Алисой» реальное состояние ПК.
 
-Актуально для **агента 0.7.8** и **прошивки 0.7.5**. Протокол — [protocol.md](protocol.md); выпуск обновлений — [updates.md](updates.md); ограничения — [known-issues.md](known-issues.md); решения — [adr/](adr).
+Актуально для **агента 0.7.9** и **прошивки 0.7.5**. Протокол — [protocol.md](protocol.md); выпуск обновлений — [updates.md](updates.md); ограничения — [known-issues.md](known-issues.md); решения — [adr/](adr).
 
 ## Компоненты
 
@@ -39,7 +39,7 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Трей** (пользовательская сессия, автозапуск; 0.7.6: сворачивается по клику в панели задач): иконка состояния, меню, окно с вкладками **Статус / Сопряжение / Настройки / Настройки системы / Обновление**. Окно — WPF, RU/EN (язык системы или вручную), 100 %/125 % DPI.
 - **Обновления:** «Обновление» — текущие версии, автообновление (фиды `updates/agent.json`, `updates/firmware.json` на GitHub → файлы Setup/образов с RAW SourceCraft по ссылкам из фидов), «Проверить обновления», «Обновить агент», «Обновить прошивку», «Обновить из файла…» (офлайн), переустановка текущей версии, OTA по USB/Wi‑Fi, мастер «Прошить новую плату…» / «Восстановить мою плату…». Подробно — [updates.md](updates.md).
 - **Данные:** `C:\ProgramData\SmartPC\config.json` (v3: язык, задержка, WOL/HID/COM, `wifi` с токеном), `logs\agent.log`, `logs\dongle.log`; `tray.log` — `%LOCALAPPDATA%\SmartPC\logs\tray.log` (или `C:\ProgramData\SmartPC\logs\tray.log`, если трей запущен с повышенными правами).
-- **Установщик:** Inno Setup, self-contained .NET 8 win-x64 (single-file `SmartPC.exe`), офлайн; в `SmartPC.exe` встроены полный образ прошивки (0.7.5 для 0.7.8) и QR сопряжения; тихая установка `/VERYSILENT` запускает трей (0.7.6+); in-place upgrade 0.5.x→… сохраняет данные; миграция с `AlicePC` 0.4.x не поддерживается.
+- **Установщик:** Inno Setup, self-contained .NET 8 win-x64 (single-file `SmartPC.exe`), офлайн; в `SmartPC.exe` встроены полный образ прошивки (0.7.5 для 0.7.9) и QR сопряжения; тихая установка `/VERYSILENT` запускает трей (0.7.6+); in-place upgrade 0.5.x→… сохраняет данные; миграция с `AlicePC` 0.4.x не поддерживается.
 
 ## Потоки данных
 
@@ -49,7 +49,7 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Донгл на зарядке (Wi‑Fi-only):** USB-данных нет → агент находит донгл по discovery/ручному IP, AUTH, далее тот же протокол; WOL и управление работают, HID и полный сброс — только USB; OTA — по Wi‑Fi с 0.7.0+.
 - **Сопряжение:** QR/код → добавление в «Дом с Алисой» → BLE-комиссионинг с Wi‑Fi-кредами → `FabricCommitted`; BLE выключается. Пересопряжение — «Сбросить сопряжение» (RESET|PAIRING → ребут → авто-окно 15 мин с BLE-рекламой) → удалить старое устройство в Яндексе → добавить по QR; «как из коробки» — RESET|FULL (USB) или BOOT 5 с / мастер «Прошить новую плату».
 - **OTA:** агент проверяет версию/размер/SHA-256 → передаёт образ по активному каналу → донгл пишет неактивный слот, ребутается, валидирует 15 с (rollback при сбое) → агент ждёт новое подключение с `HELLO fw=новая`.
-- **Автообновление:** агент периодически/по кнопке читает `updates/agent.json` и `updates/firmware.json` (HTTPS, GitHub raw), сравнивает версии, скачивает установщик агента / образ прошивки по абсолютным URL из фидов (HTTPS, RAW SourceCraft `raw.sourcecraft.tech`), проверяет размер и SHA-256. GitHub `releases/` и релиз SourceCraft — ручной запасной путь. См. [updates.md](updates.md).
+- **Автообновление:** агент периодически/по кнопке читает `updates/agent.json` и `updates/firmware.json` (HTTPS, GitHub raw), сравнивает версии, скачивает установщик агента / образ прошивки по абсолютным URL из фидов (HTTPS: Setup — ассет SourceCraft `sourcecraft.dev/api/attachments/<id>` → 302 → `storage.yandexcloud.net`, запасной GitHub raw — `setup_fallback_url`; образы — RAW SourceCraft `raw.sourcecraft.tech`); многопоточный Range‑загрузчик с докачкой, idle‑таймаутом 60 с и дедлайном 15 мин (0.7.9), проверяет размер и SHA-256. GitHub `releases/` и релиз SourceCraft — ручной запасной путь. См. [updates.md](updates.md).
 
 ## Модель доверия и безопасность
 
@@ -64,7 +64,7 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Прошивка:** `scripts/env_idf.ps1` (ESP-IDF 5.5.5 в `tools/`, инструменты в `tools/espressif`), `idf.py -C firmware/alice_idf build`, `scripts/build_firmware_full.py` → `releases/firmware-<ver>/` (app/full/bootloader/partition_table/manifest/SHA256SUMS), `scripts/ota_release_selftest.py --release-dir …`. Компоненты esp-matter 1.5.1 / esp_tinyusb 2.4.0 — managed, по `main/idf_component.yml` и `dependencies.lock`; `managed_components/` не коммитится.
 - **Агент:** .NET 8 SDK, `tools\dotnet8\dotnet.exe test agent\tests\AlicePC.Tests\AlicePC.Tests.csproj -c Release`, `agent/build.ps1` (self-contained publish + Inno Setup) → `output\agent_release_<ver>\`; лог сборки `output\agent_build.log`. Требуется Inno Setup 6.
 - **Публикация:** бинарники — в `releases/agent-<ver>/` и `releases/firmware-<ver>/`; фиды — `updates/agent.json`, `updates/firmware.json`; git-коммит и тег `v<agent-ver>`; push — вручную (см. [PUBLISH_CHECKLIST.md](../PUBLISH_CHECKLIST.md)). `output/` — локальные артефакты сборки, в репозиторий не входит.
-- **Версии:** агент и прошивка версионируются независимо; в репозитории — актуальная пара (сейчас агент 0.7.8 + прошивка 0.7.5), история — в [CHANGELOG.md](../CHANGELOG.md).
+- **Версии:** агент и прошивка версионируются независимо; в репозитории — актуальная пара (сейчас агент 0.7.9 + прошивка 0.7.5), история — в [CHANGELOG.md](../CHANGELOG.md).
 
 ## Архитектурные решения
 

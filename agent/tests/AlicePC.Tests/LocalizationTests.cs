@@ -1024,4 +1024,72 @@ public class LocalizationTests
             }
         }
     }
+
+    [Fact]
+    public void V079_AgentFileKeys_AndDownloadProgress_AreLocalized_AndPlain()
+    {
+        // v0.7.9: "Update agent from file…" (the button, the picker, the checking notice, the match
+        // confirmation, the mismatch refusal, the offline/unverified warning) and the Setup download progress line
+        // "Downloading: NN% (X / Y)".
+        var keys = new[]
+        {
+            "update.agentFile", "update.agentFileDialogTitle", "update.agentFileDialogFilter", "update.agentFileChecking",
+            "update.agentFileConfirm", "update.agentFileMismatch", "update.agentFileUnverified", "update.agentDownloadProgress",
+        };
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            foreach (var key in keys)
+            {
+                Assert.True(L10n.HasKey(lang, key), $"{lang} missing {key}");
+                Assert.False(string.IsNullOrWhiteSpace(L10n.Get(lang, key)), $"{lang} empty {key}");
+                Assert.NotEqual(L10n.Get("ru", key), L10n.Get("en", key));
+            }
+        }
+
+        // Placeholders the callers pass: confirm(version, size); mismatch(expected version, expected size);
+        // unverified(name, size, version or "?"); download progress(percent, done, total).
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            Assert.Contains("{0}", L10n.Get(lang, "update.agentFileConfirm"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.agentFileConfirm"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.agentFileMismatch"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.agentFileMismatch"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.agentFileUnverified"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.agentFileUnverified"));
+            Assert.Contains("{2}", L10n.Get(lang, "update.agentFileUnverified"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.agentDownloadProgress"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.agentDownloadProgress"));
+            Assert.Contains("{2}", L10n.Get(lang, "update.agentDownloadProgress"));
+        }
+
+        // Meaning: the button, the checksum in the match confirmation, the unverified warning, the progress line.
+        Assert.Contains("Обновить агент из файла", L10n.Get("ru", "update.agentFile"));
+        Assert.Contains("Update agent from file", L10n.Get("en", "update.agentFile"));
+        Assert.Contains("контрольная сумма", L10n.Get("ru", "update.agentFileConfirm"));
+        Assert.Contains("checksum", L10n.Get("en", "update.agentFileConfirm"));
+        Assert.Contains("не проверен", L10n.Get("ru", "update.agentFileUnverified"));
+        Assert.Contains("not checked", L10n.Get("en", "update.agentFileUnverified"));
+        Assert.Contains("Скачивание: {0}% ({1} / {2})", L10n.Get("ru", "update.agentDownloadProgress"));
+        Assert.Contains("Downloading: {0}% ({1} / {2})", L10n.Get("en", "update.agentDownloadProgress"));
+        Assert.Contains("SmartPC-Setup-*.exe", L10n.Get("ru", "update.agentFileDialogFilter"));
+        Assert.Contains("SmartPC-Setup-*.exe", L10n.Get("en", "update.agentFileDialogFilter"));
+
+        // Same plain-wording rule as the rest of the Update tab (no manifest/slot/sha/chunk/timeout jargon).
+        var forbidden = new[]
+        {
+            "слот", "slot", "образ", "ota=1", "манифест", "manifest", "app_url", "флешер", "flasher",
+            "таймаут", "timeout", "сеанс", "chunk", "SHA-256", "sha256", "ESP-IDF", "alice_matter", "OTA-",
+        };
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            foreach (var key in keys)
+            {
+                var value = L10n.Get(lang, key);
+                foreach (var word in forbidden)
+                {
+                    Assert.False(value.Contains(word, StringComparison.OrdinalIgnoreCase), $"{lang} '{key}' must not contain technical jargon '{word}': {value}");
+                }
+            }
+        }
+    }
 }

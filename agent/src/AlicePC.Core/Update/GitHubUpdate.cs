@@ -58,6 +58,9 @@ public sealed class AgentUpdateInfo
     public string Version { get; set; } = string.Empty;
     public string? Notes { get; set; }
     public string SetupUrl { get; set; } = string.Empty;
+    /// <summary>v0.7.9: optional fallback mirror for the Setup (e.g. GitHub raw when setup_url is a
+    /// SourceCraft release asset URL). The downloader tries setup_url first and falls back to this URL on failure.</summary>
+    public string? SetupFallbackUrl { get; set; }
     public long SetupSize { get; set; }
     public string SetupSha256 { get; set; } = string.Empty;
     public string? ExeUrl { get; set; }
@@ -68,7 +71,9 @@ public sealed class AgentUpdateInfo
 /// <summary>
 /// v0.7.7: parser/validator of the agent feed updates/agent.json. Required: schemaVersion=1, version
 /// (x.y.z), setup_url (absolute https:/), setup_size (1 MiB..160 MiB — the real Setup is ~60 MiB), setup_sha256
-/// (64 hex). Optional exe_url/exe_size/exe_sha256 — either all three valid or all absent. Unknown fields are ignored.
+/// (64 hex). v0.7.9: optional setup_fallback_url — one absolute https:// URL tried after setup_url
+/// (empty/absent = no fallback). Optional exe_url/exe_size/exe_sha256 — either all three valid or all absent.
+/// Unknown fields are ignored.
 /// </summary>
 public static class AgentUpdateFeed
 {
@@ -156,6 +161,15 @@ public static class AgentUpdateFeed
                 return null;
             }
 
+            // v0.7.9: optional fallback mirror (GitHub raw when setup_url is a SourceCraft release asset URL).
+            // One clean absolute https:// URL; absent or empty means "no fallback".
+            var setupFallback = GetString(root, "setup_fallback_url");
+            if (setupFallback.Length > 0 && !IsUsableHttpsUrl(setupFallback))
+            {
+                error = "setup_fallback_url must be an absolute https:// URL";
+                return null;
+            }
+
             // Optional exe (the portable SmartPC.exe published next to the Setup): either the complete trio or nothing.
             var exeUrl = GetString(root, "exe_url");
             long exeSize = 0;
@@ -198,6 +212,7 @@ public static class AgentUpdateFeed
                 Version = version,
                 Notes = notes,
                 SetupUrl = setupUrl.Trim(),
+                SetupFallbackUrl = setupFallback.Length > 0 ? setupFallback.Trim() : null,
                 SetupSize = setupSize,
                 SetupSha256 = setupSha.ToLowerInvariant(),
                 ExeUrl = exeAny ? exeUrl.Trim() : null,
@@ -228,8 +243,11 @@ public static class AgentUpdateFeed
 }
 
 /// <summary>Result of checking the agent feed: Agent is set only when the feed version is newer than current.
-/// Checked=true means the feed was parsed and compared (Error is null then); Checked=false carries Error.</summary>
-public sealed record AgentFeedCheck(AgentUpdateInfo? Agent, string? Error, bool Checked);
+/// Checked=true means the feed was parsed and compared (Error is null then); Checked=false carries Error.
+/// v0.7.9: Latest is the parsed feed entry regardless of whether it is newer — "Update agent from file…"
+/// compares the picked Setup with the published feed entry (version, size, SHA-256) even when the feed version is
+/// not newer than the installed agent.</summary>
+public sealed record AgentFeedCheck(AgentUpdateInfo? Agent, string? Error, bool Checked, AgentUpdateInfo? Latest = null);
 
 /// <summary>Result of checking the firmware feed against the current dongle firmware. Firmware is set only when
 /// the feed version is newer. Checked=true means the manifest was parsed and compared (Error is null then).</summary>
@@ -241,6 +259,8 @@ public sealed class UpdateAvailability
     public DateTime CheckedUtc { get; init; }
     public FirmwareManifest? Firmware { get; init; }
     public AgentUpdateInfo? Agent { get; init; }
+    /// <summary>v0.7.9: the latest parsed agent feed entry even when it is not newer (file verification).</summary>
+    public AgentUpdateInfo? AgentLatest { get; init; }
 
     /// <summary>Machine-ish error token of the firmware check ("fetch: timeout", "parse: …", "no_firmware", …).</summary>
     public string? FirmwareError { get; init; }
@@ -286,8 +306,8 @@ public static class GitHubUpdateChecker
             }
 
             return FirmwareVersions.IsNewer(info.Version, currentAgentVersion)
-                ? new AgentFeedCheck(info, null, true)
-                : new AgentFeedCheck(null, null, true);
+                ? new AgentFeedCheck(info, null, true, info)
+                : new AgentFeedCheck(null, null, true, info);
         }
         catch (HttpFetchException ex)
         {
@@ -394,6 +414,7 @@ public static class GitHubUpdateChecker
             FirmwareError = firmware.Error,
             FirmwareChecked = firmware.Checked,
             Agent = agent.Agent,
+            AgentLatest = agent.Latest,
             AgentError = agent.Error,
             AgentChecked = agent.Checked,
         };
@@ -423,9 +444,6 @@ public static class AgentUpdateInstaller
 {
     public const string SilentArguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
 
-    /// <summary>Whole-download timeout for a ~60 MiB Setup over a slow home link.</summary>
-    public static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(300);
-
     /// <summary>%LOCALAPPDATA%\SmartPC\updates — the per-user folder the tray can always write to.</summary>
     public static string GetUpdatesDirectory() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppPaths.ProductDirectoryName, "updates");
@@ -443,9 +461,14 @@ public static class AgentUpdateInstaller
     }
 
     /// <summary>
-    /// Downloads and verifies the Setup. Returns the full path of the verified file. A file already present with the
-    /// expected size and SHA-256 is reused (no download). Any failure deletes the partial file and throws
-    /// <see cref="AgentUpdateException"/>: insecure / bad_info / download / timeout / size_mismatch / sha_mismatch / io.
+    /// v0.7.9: downloads and verifies the Setup with the multi-part Range downloader
+    /// (<see cref="SetupDownloader"/>). Returns the full path of the verified file. A file already present with the
+    /// expected size and SHA-256 is reused (no download). The URLs are tried in order: setup_url (the SourceCraft
+    /// release asset URL) first, then setup_fallback_url (GitHub raw) when present — the fallback starts from scratch.
+    /// timeout is the per-request idle timeout (no bytes for that long → the request is retried), not the whole
+    /// download: the overall deadline is <see cref="SetupDownloader.DefaultDeadline"/>. Any failure deletes the
+    /// partial files and throws <see cref="AgentUpdateException"/>: insecure / bad_info / download / timeout /
+    /// size_mismatch / sha_mismatch / io / cancelled.
     /// </summary>
     public static async Task<string> DownloadVerifiedSetupAsync(
         AgentUpdateInfo info,
@@ -453,7 +476,9 @@ public static class AgentUpdateInstaller
         string? directory = null,
         HttpMessageHandler? handler = null,
         TimeSpan? timeout = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<(long Done, long Total)>? progress = null,
+        TimeSpan? retryDelay = null)
     {
         if (info == null || !FirmwareUpdate.IsValidVersion(info.Version) || !AgentUpdateFeed.IsValidSetupSize(info.SetupSize) || !AgentUpdateFeed.IsValidSha256(info.SetupSha256))
         {
@@ -462,7 +487,12 @@ public static class AgentUpdateInstaller
 
         if (!AgentUpdateFeed.IsUsableHttpsUrl(info.SetupUrl))
         {
-            throw new AgentUpdateException("insecure", $"refusing non-HTTPS setup URL: {info.SetupUrl}");
+            throw new AgentUpdateException("insecure", "refusing non-HTTPS setup URL");
+        }
+
+        if (info.SetupFallbackUrl != null && !AgentUpdateFeed.IsUsableHttpsUrl(info.SetupFallbackUrl))
+        {
+            throw new AgentUpdateException("insecure", "refusing non-HTTPS fallback setup URL");
         }
 
         var dir = directory ?? GetUpdatesDirectory();
@@ -484,77 +514,45 @@ public static class AgentUpdateInstaller
             return path;
         }
 
-        var partPath = path + ".part";
-        var downloadTimeout = timeout ?? DownloadTimeout;
-        log.Info($"AGENT_UPDATE download start version={info.Version} size={info.SetupSize} url={info.SetupUrl}");
+        var urls = new List<string> { info.SetupUrl };
+        if (!string.IsNullOrEmpty(info.SetupFallbackUrl) &&
+            !string.Equals(info.SetupFallbackUrl, info.SetupUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            urls.Add(info.SetupFallbackUrl);
+        }
+
+        var idle = timeout ?? SetupDownloader.DefaultIdleTimeout;
+        log.Info($"AGENT_UPDATE download start version={info.Version} size={info.SetupSize} url={SetupDownloader.RedactUrl(info.SetupUrl)}" +
+                 (urls.Count > 1 ? $" fallback={SetupDownloader.RedactUrl(info.SetupFallbackUrl!)}" : string.Empty));
+        log.Info($"AGENT_UPDATE download parts={SetupDownloader.PartsForSize(info.SetupSize)} idle_timeout={(int)idle.TotalSeconds}s " +
+                 $"deadline={(int)SetupDownloader.DefaultDeadline.TotalSeconds}s mirrors={urls.Count}");
         try
         {
-            await using (var file = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                await FirmwareHttp.DownloadAsync(
-                    info.SetupUrl,
-                    file,
-                    info.SetupSize,
-                    downloadTimeout,
-                    GitHubUpdateFeed.UserAgent,
-                    ct,
-                    handler).ConfigureAwait(false);
-            }
+            var result = await SetupDownloader.DownloadAsync(
+                urls,
+                path,
+                info.SetupSize,
+                info.SetupSha256,
+                log,
+                progress,
+                idleTimeout: idle,
+                retryDelay: retryDelay,
+                handler: handler,
+                ct: ct).ConfigureAwait(false);
+            log.Info($"AGENT_UPDATE download done version={info.Version} size={info.SetupSize} path={path} " +
+                     $"mirror={SetupDownloader.RedactUrl(result.MirrorUrl)} parts={result.Parts} multi={(result.MultiPart ? 1 : 0)}");
+            return path;
         }
-        catch (HttpFetchException ex)
+        catch (AgentUpdateException ex)
         {
-            TryDelete(partPath);
-            var code = ex.Code switch
-            {
-                "insecure_url" or "redirect_insecure" => "insecure",
-                "timeout" => "timeout",
-                _ => "download",
-            };
-            log.Warn($"AGENT_UPDATE download failed code={ex.Code} url={info.SetupUrl}: {ex.Message}");
-            throw new AgentUpdateException(code, ex.Message, ex);
+            log.Warn($"AGENT_UPDATE download failed code={ex.Code}: {ex.Message}");
+            throw;
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
-            TryDelete(partPath);
             log.Warn($"AGENT_UPDATE download cancelled: {ex.Message}");
             throw new AgentUpdateException("cancelled", ex.Message, ex);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            TryDelete(partPath);
-            log.Warn($"AGENT_UPDATE save failed: {ex.GetType().Name}: {ex.Message}");
-            throw new AgentUpdateException("io", ex.Message, ex);
-        }
-
-        var actualSize = new FileInfo(partPath).Length;
-        if (actualSize != info.SetupSize)
-        {
-            TryDelete(partPath);
-            log.Warn($"AGENT_UPDATE size mismatch expected={info.SetupSize} actual={actualSize}");
-            throw new AgentUpdateException("size_mismatch", $"setup size {actualSize} != expected {info.SetupSize}");
-        }
-
-        var actualSha = Sha256FileHex(partPath);
-        if (!string.Equals(actualSha, info.SetupSha256, StringComparison.OrdinalIgnoreCase))
-        {
-            TryDelete(partPath);
-            log.Warn($"AGENT_UPDATE sha mismatch expected={info.SetupSha256} actual={actualSha}");
-            throw new AgentUpdateException("sha_mismatch", "setup SHA-256 does not match the feed");
-        }
-
-        try
-        {
-            File.Move(partPath, path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            TryDelete(partPath);
-            log.Warn($"AGENT_UPDATE move failed: {ex.GetType().Name}: {ex.Message}");
-            throw new AgentUpdateException("io", ex.Message, ex);
-        }
-
-        log.Info($"AGENT_UPDATE download done version={info.Version} size={info.SetupSize} path={path}");
-        return path;
     }
 
     /// <summary>The Setup start info: silent install/upgrade, no restart, UAC prompt (runas) confirmed by the user.</summary>
@@ -633,6 +631,14 @@ public static class AgentUpdateRules
 
     public static bool CanStart(bool built, bool serviceReady, bool busy, bool otaPolling, bool otaRunning, bool agentBusy, bool hasUpdate) =>
         built && serviceReady && !busy && !otaPolling && !otaRunning && !agentBusy && hasUpdate;
+
+    /// <summary>v0.7.9: "Update agent from file…" needs no known feed update — only a ready service and no
+    /// busy work (an OTA, a power action/countdown or another agent update in progress).</summary>
+    public static bool FileButtonEnabled(bool serviceReady, bool busy, bool otaPolling, bool otaRunning, bool agentBusy) =>
+        serviceReady && !busy && !otaPolling && !otaRunning && !agentBusy;
+
+    public static bool CanStartFile(bool built, bool serviceReady, bool busy, bool otaPolling, bool otaRunning, bool agentBusy) =>
+        built && serviceReady && !busy && !otaPolling && !otaRunning && !agentBusy;
 }
 
 /// <summary>

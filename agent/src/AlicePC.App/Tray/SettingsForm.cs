@@ -224,10 +224,14 @@ internal sealed class SettingsForm : Form
     private Button _btnUpdateCheck = null!;
     private Button _btnUpdateFile = null!;
     private Button _btnUpdateAgent = null!;
+    // v0.7.9: "Update agent from file..." — starts a Setup the user already has; the feed is only used
+    // to verify it (match -> launch, mismatch with a known feed -> refusal, no feed -> warning + confirmation).
+    private Button _btnUpdateAgentFile = null!;
     private Button _btnUpdateApply = null!;
     private Button _btnUpdateAbort = null!;
-    private Button _btnFlashNew = null!;
-    private Button _btnFlashRecovery = null!;
+    // v0.7.9 (UX): ONE board-wizard button for both modes — the mode ("New board" / "Restore my board") is
+    // chosen inside the wizard; the old pair of buttons opened the same wizard with the same image/segments.
+    private Button _btnFlash = null!;
     private Label _lblUpdateAvailable = null!;
     private CheckBox _chkReinstall = null!;
     private Label _lblUpdateProgress = null!;
@@ -240,6 +244,13 @@ internal sealed class SettingsForm : Form
     // the status line then claims nothing / keeps the last known update). The tray passes its last
     // background-check snapshot in, so the window opens already knowing about available updates.
     private AgentUpdateInfo? _agentUpdate;
+    // v0.7.9: the latest parsed agent feed entry even when it is not newer than the installed agent —
+    // "Update agent from file..." verifies the picked Setup against it (size + SHA-256). Null = no feed answer
+    // (offline / parse error): the file cannot be verified and the user is warned before it may be launched.
+    private AgentUpdateInfo? _agentFeedInfo;
+    // v0.7.9: throttles the "Downloading: NN% (X / Y)" status-line refreshes (at most ~5 per second; the
+    // final 100% is always shown).
+    private DateTime _lastAgentProgressUtc = DateTime.MinValue;
     private string? _firmwareAvailable;
     private bool _agentCheckKnown;
     private bool _firmwareCheckKnown;
@@ -269,6 +280,7 @@ internal sealed class SettingsForm : Form
         if (initialAvailability != null)
         {
             _agentUpdate = initialAvailability.Agent;
+            _agentFeedInfo = initialAvailability.AgentLatest ?? initialAvailability.Agent;
             _firmwareAvailable = initialAvailability.Firmware?.Version;
             _agentCheckKnown = initialAvailability.AgentChecked;
             _firmwareCheckKnown = initialAvailability.FirmwareChecked;
@@ -2462,8 +2474,14 @@ internal sealed class SettingsForm : Form
         _btnUpdateAgent.Location = new Point(x + _btnUpdateCheck.Width + 10, y);
         _btnUpdateAgent.Click += async (_, _) => await UpdateAgentAsync();
         page.Controls.Add(_btnUpdateAgent);
+        // v0.7.9: "Update agent from file..." — start a Setup the user already has (offline-friendly: no
+        // feed update is needed for the button; the feed only verifies the file, see UpdateAgentFromFileAsync).
+        _btnUpdateAgentFile = CreateButton(T("update.agentFile"), primary: false);
+        _btnUpdateAgentFile.Location = new Point(x + _btnUpdateCheck.Width + _btnUpdateAgent.Width + 20, y);
+        _btnUpdateAgentFile.Click += async (_, _) => await UpdateAgentFromFileAsync();
+        page.Controls.Add(_btnUpdateAgentFile);
         _btnUpdateFile = CreateButton(T("update.fromFile"), primary: false);
-        _btnUpdateFile.Location = new Point(x + _btnUpdateCheck.Width + _btnUpdateAgent.Width + 20, y);
+        _btnUpdateFile.Location = new Point(x + _btnUpdateCheck.Width + _btnUpdateAgent.Width + _btnUpdateAgentFile.Width + 30, y);
         _btnUpdateFile.Click += async (_, _) => await PickUpdateFileAsync();
         page.Controls.Add(_btnUpdateFile);
         y += ButtonH + 12;
@@ -2493,19 +2511,19 @@ internal sealed class SettingsForm : Form
         var otaNote = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("update.otaNote"), UiTheme.FontSmall, UiTheme.Muted);
         y += otaNote.Height + 16;
 
-        // v0.3.3: "Flash a new board" / "Restore my board" — a separate section at the end of the
-        // Update tab; the wizard itself is a modal dialog (FlashBoardForm) with simple user-facing texts.
+        // v0.3.3: the board wizard — a separate section at the end of the Update tab; the wizard itself is a
+        // modal dialog (FlashBoardForm) with simple user-facing texts.
+        // v0.7.9 (UX): ONE button instead of "Flash a new board" + "Restore my board": both opened the same
+        // wizard, which writes the same three segments and keeps NVS/otadata; the mode is picked inside the wizard
+        // ("New board" / "Restore my board", flash.modeNew/flash.modeRecovery). The button opens it in the NewBoard
+        // mode; the user can switch to Recovery in the wizard.
         y = AddSectionTitle(page, x, y, T("flash.section"));
         var flashHint = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("flash.sectionHint"), UiTheme.Font, UiTheme.Text);
         y += flashHint.Height + 10;
-        _btnFlashNew = CreateButton(T("flash.btnNew"), primary: false);
-        _btnFlashNew.Location = new Point(x, y);
-        _btnFlashNew.Click += (_, _) => OpenFlashWizard(FlashMode.NewBoard);
-        page.Controls.Add(_btnFlashNew);
-        _btnFlashRecovery = CreateButton(T("flash.btnRecovery"), primary: false);
-        _btnFlashRecovery.Location = new Point(x + _btnFlashNew.Width + 10, y);
-        _btnFlashRecovery.Click += (_, _) => OpenFlashWizard(FlashMode.Recovery);
-        page.Controls.Add(_btnFlashRecovery);
+        _btnFlash = CreateButton(T("flash.btn"), primary: false);
+        _btnFlash.Location = new Point(x, y);
+        _btnFlash.Click += (_, _) => OpenFlashWizard(FlashMode.NewBoard);
+        page.Controls.Add(_btnFlash);
         y += ButtonH + 14;
 
         page.AutoScrollMinSize = new Size(0, y + 12);
@@ -4370,17 +4388,21 @@ internal sealed class SettingsForm : Form
         SetEnabled(_btnUpdateAgent,
             AgentUpdateRules.ButtonEnabled(serviceReady, _busy, _otaPolling, otaRunning, agentBusy, _agentUpdate != null),
             AgentUpdateRules.ButtonEnabled(serviceReady, false, false, otaRunning, agentBusy, _agentUpdate != null));
+        // v0.7.9: "Update agent from file..." needs no feed update and no dongle: a ready service and no
+        // busy work (an OTA, a power action/countdown or another UI operation). Same busy-focus rule as the others.
+        SetEnabled(_btnUpdateAgentFile,
+            AgentUpdateRules.FileButtonEnabled(serviceReady, _busy, _otaPolling, otaRunning, agentBusy),
+            AgentUpdateRules.FileButtonEnabled(serviceReady, false, false, otaRunning, agentBusy));
         UpdateStatusLine();
-        // "Flash a new board" is independent of the dongle/OTA state (the board is flashed through its own
-        // bootloader port), but is blocked while an OTA or another UI operation is running.
-        if (_btnFlashNew != null)
+        // The board wizard button ("Flash or restore the board…") is independent of the dongle/OTA state (the board is
+        // flashed through its own bootloader port), but is blocked while an OTA or another UI operation is running.
+        if (_btnFlash != null)
         {
             // v0.3.3: also disabled while a PC action/countdown is running (the service would hibernate/shut
             // down the PC during a flash) — see OpenFlashWizard and the service-side flash lock. When the
             // service is unavailable the offline flash stays available (there is no service to run an action).
             var flashPcOk = _status?.Agent == null || (pcOn && !agentBusy);
-            SetEnabled(_btnFlashNew, !_busy && !_otaPolling && !otaRunning && flashPcOk, !otaRunning && flashPcOk);
-            SetEnabled(_btnFlashRecovery, !_busy && !_otaPolling && !otaRunning && flashPcOk, !otaRunning && flashPcOk);
+            SetEnabled(_btnFlash, !_busy && !_otaPolling && !otaRunning && flashPcOk, !otaRunning && flashPcOk);
         }
 
         // v0.7.2: the progress bar and its caption stay Visible and are driven by their content: in idle the
@@ -4547,6 +4569,8 @@ internal sealed class SettingsForm : Form
             if (agentCheck.Checked)
             {
                 _agentUpdate = agentCheck.Agent;
+                // v0.7.9: the latest feed entry regardless of whether it is newer (file verification).
+                _agentFeedInfo = agentCheck.Latest;
                 _agentCheckKnown = true;
             }
 
@@ -4627,15 +4651,6 @@ internal sealed class SettingsForm : Form
             var connected = _serviceAvailable && _status?.Connection?.Connected == true;
             var currentFw = connected ? _status!.Dongle?.Firmware : null;
             var otaCap = connected && _status!.Dongle?.Ota == true;
-            info.Append(T("update.found", manifest.Version, manifest.AppSize, manifest.AppSha256));
-            // v0.3.1 (review 0.3.0 N4): manifest notes are free-form and real releases carry technical internals
-            // (chunk/window/LED/RX/TX...). Only human-readable lines are shown to the user (dialog); see FirmwareUpdate.HumanNotes.
-            var humanNotes = FirmwareUpdate.HumanNotes(manifest.Notes);
-            if (humanNotes != null)
-            {
-                info.Append('\n').Append(T("update.notes", humanNotes));
-            }
-
             info.Append('\n');
             if (!connected || string.IsNullOrEmpty(currentFw))
             {
@@ -4677,6 +4692,21 @@ internal sealed class SettingsForm : Form
                 return;
             }
 
+            // v0.7.9 (; m2 of the 0.7.8 review): "Available: firmware X" and the release notes are details of
+            // an INSTALLABLE offer only. They are added after the classification, so a non-installable outcome (no
+            // dongle / up to date / older feed / no OTA / minVersion) never shows "Available: firmware X" next to
+            // "The latest version is installed." (or the OTA/minVersion notice) in the manual-check dialog. The
+            // status line was already right in 0.7.8 and is unchanged.
+            info.Append(T("update.found", manifest.Version, manifest.AppSize, manifest.AppSha256));
+            // v0.3.1 (review 0.3.0 N4): manifest notes are free-form and real releases carry technical internals
+            // (chunk/window/LED/RX/TX...). Only human-readable lines are shown to the user (dialog); see FirmwareUpdate.HumanNotes.
+            var humanNotes = FirmwareUpdate.HumanNotes(manifest.Notes);
+            if (humanNotes != null)
+            {
+                info.Append('\n').Append(T("update.notes", humanNotes));
+            }
+
+            info.Append('\n');
             if (reinstall)
             {
                 info.Append(T("update.reinstallFound", manifest.Version));
@@ -4913,6 +4943,8 @@ internal sealed class SettingsForm : Form
         if (result.AgentChecked)
         {
             _agentUpdate = result.Agent;
+            // v0.7.9: the latest feed entry even when it is not newer (file verification).
+            _agentFeedInfo = result.AgentLatest ?? result.Agent;
             _agentCheckKnown = true;
         }
         else
@@ -4992,9 +5024,14 @@ internal sealed class SettingsForm : Form
         UpdateEnabledState();
         UpdateOtaUi();
         SetUpdateMessage(T("update.agentDownloading", info.Version), UiTheme.Muted);
+        // v0.7.9: the multi-part downloader reports its aggregate progress; the Update status line shows
+        // "Downloading: NN% (X / Y)" (at most ~5 refreshes per second; the final value is always shown).
+        // Progress<T> posts the callback to the UI thread. The OTA progress bar and its caption are not touched.
+        _lastAgentProgressUtc = DateTime.MinValue;
+        var progress = new Progress<(long Done, long Total)>(OnAgentDownloadProgress);
         try
         {
-            var path = await AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, _log);
+            var path = await AgentUpdateInstaller.DownloadVerifiedSetupAsync(info, _log, progress: progress);
             if (IsDisposed)
             {
                 return;
@@ -5025,6 +5062,143 @@ internal sealed class SettingsForm : Form
         catch (Exception ex)
         {
             _log.Warn($"AGENT_UPDATE failed: {ex.GetType().Name}: {ex.Message}");
+            var text = T("update.agentErr.generic");
+            SetUpdateMessage(text, UiTheme.Bad);
+            if (!IsDisposed)
+            {
+                DialogForm.ShowMessage(this, T("dialog.title"), text, T("dialog.ok"));
+            }
+        }
+        finally
+        {
+            _busy = false;
+            if (!IsDisposed)
+            {
+                UpdateEnabledState();
+                UpdateOtaUi();
+            }
+        }
+    }
+
+    /// <summary>v0.7.9: aggregate Setup download progress -> the Update status line. Runs on the UI thread
+    /// (Progress&lt;T&gt; posts to the window's SynchronizationContext). At most ~5 text refreshes per second; the
+    /// final value (done == total) is always shown. Only the one-off status message is written — the OTA progress
+    /// bar and its caption are not touched.</summary>
+    private void OnAgentDownloadProgress((long Done, long Total) p)
+    {
+        if (IsDisposed || p.Total <= 0)
+        {
+            return;
+        }
+
+        var done = Math.Clamp(p.Done, 0, p.Total);
+        var final = done >= p.Total;
+        var now = DateTime.UtcNow;
+        if (!final && (now - _lastAgentProgressUtc).TotalMilliseconds < 200)
+        {
+            return;
+        }
+
+        _lastAgentProgressUtc = now;
+        var percent = (int)Math.Clamp(done * 100 / p.Total, 0, 100);
+        SetUpdateMessage(
+            T("update.agentDownloadProgress", percent, SetupDownloader.FormatMegabytes(done, _lang), SetupDownloader.FormatMegabytes(p.Total, _lang)),
+            UiTheme.Muted);
+    }
+
+    /// <summary>v0.7.9: "Update agent from file..." — start a Setup the user picked. The file is hashed
+    /// and compared with the latest published agent feed entry (AgentUpdateFileRules): the same size + SHA-256 ->
+    /// confirmation and launch; a known feed entry with a different size/SHA-256 -> refused (nothing is launched);
+    /// no feed answer (offline / parse error) -> a warning that integrity is not confirmed and a launch only after an
+    /// explicit confirmation. The launch is AgentUpdateInstaller.TryLaunch (silent install, UAC/runas). Guarded like
+    /// "Update agent": no OTA / PC action / other UI operation (AgentUpdateRules.CanStartFile); an old dongle with OTA
+    /// blocked over Wi-Fi does not block the agent installer.</summary>
+    private async Task UpdateAgentFromFileAsync()
+    {
+        var agentBusy = _status?.Agent?.ActionInProgress == true;
+        if (!AgentUpdateRules.CanStartFile(_built, _serviceAvailable && _configFromService, _busy, _otaPolling, _otaStatus?.InProgress == true, agentBusy))
+        {
+            if (agentBusy && !_busy && !_otaPolling)
+            {
+                SetUpdateMessage(T("update.agentBusy"), UiTheme.Warn);
+                DialogForm.ShowMessage(this, T("dialog.title"), T("update.agentBusy"), T("dialog.ok"));
+            }
+
+            return;
+        }
+
+        using var dialog = new OpenFileDialog
+        {
+            Title = T("update.agentFileDialogTitle"),
+            Filter = T("update.agentFileDialogFilter"),
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var path = dialog.FileName;
+        _busy = true;
+        UpdateEnabledState();
+        UpdateOtaUi();
+        SetUpdateMessage(T("update.agentFileChecking"), UiTheme.Muted);
+        try
+        {
+            var fileSize = new FileInfo(path).Length;
+            var fileSha = await Task.Run(() => AgentUpdateInstaller.Sha256FileHex(path));
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            var verdict = AgentUpdateFileRules.Classify(_agentFeedInfo, fileSize, fileSha);
+            _log.Info($"AGENT_UPDATE file picked verdict={verdict} size={fileSize} sha256={fileSha} name={Path.GetFileName(path)} feed_version={_agentFeedInfo?.Version ?? "none"}");
+            if (verdict == AgentFileVerdict.Mismatch)
+            {
+                // The feed entry is known and the file does not match it: refuse to launch (the published entry is the
+                // reference). Nothing is started; the user can re-download the Setup or pick another file.
+                var mismatchText = T("update.agentFileMismatch", _agentFeedInfo!.Version, _agentFeedInfo.SetupSize);
+                SetUpdateMessage(mismatchText, UiTheme.Bad);
+                DialogForm.ShowMessage(this, T("dialog.title"), mismatchText, T("dialog.ok"));
+                return;
+            }
+
+            var confirmText = verdict == AgentFileVerdict.VerifiedMatch
+                ? T("update.agentFileConfirm", _agentFeedInfo!.Version, fileSize)
+                : T("update.agentFileUnverified", Path.GetFileName(path), fileSize, AgentUpdateFileRules.VersionFromFileName(path) ?? "?");
+            if (!DialogForm.Ask(this, T("dialog.title"), confirmText, T("confirm.yes"), T("confirm.cancel"), defaultConfirm: false))
+            {
+                return;
+            }
+
+            if (!AgentUpdateInstaller.TryLaunch(path, out var launchError))
+            {
+                _log.Warn($"AGENT_UPDATE file launch failed code={launchError} path={path}");
+                var launchText = T(AgentUpdateErrorKey(launchError));
+                SetUpdateMessage(launchText, UiTheme.Bad);
+                DialogForm.ShowMessage(this, T("dialog.title"), launchText, T("dialog.ok"));
+                return;
+            }
+
+            var versionText = AgentUpdateFileRules.VersionFromFileName(path) ?? _agentFeedInfo?.Version ?? "?";
+            _log.Info($"AGENT_UPDATE installer launched version={versionText} size={fileSize} path={path} file=1 verified={(verdict == AgentFileVerdict.VerifiedMatch ? 1 : 0)}");
+            SetUpdateMessage(T("update.agentLaunched"), UiTheme.Good);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warn($"AGENT_UPDATE file failed: {ex.GetType().Name}: {ex.Message}");
+            var text = T("update.agentErr.io");
+            SetUpdateMessage(text, UiTheme.Bad);
+            if (!IsDisposed)
+            {
+                DialogForm.ShowMessage(this, T("dialog.title"), text, T("dialog.ok"));
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"AGENT_UPDATE file failed: {ex.GetType().Name}: {ex.Message}");
             var text = T("update.agentErr.generic");
             SetUpdateMessage(text, UiTheme.Bad);
             if (!IsDisposed)

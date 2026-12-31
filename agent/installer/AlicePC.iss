@@ -12,7 +12,7 @@
 ; The setup is self-contained/offline: it bundles the single-file self-contained SmartPC.exe (win-x64).
 
 #ifndef AppVersion
-#define AppVersion "0.7.9"
+#define AppVersion "0.7.10"
 #endif
 
 #define AppName "Smart PC"

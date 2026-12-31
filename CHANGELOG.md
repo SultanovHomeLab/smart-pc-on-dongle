@@ -1,15 +1,25 @@
 # Changelog — Home Lab / Smart PC On Dongle
 
-Здесь — история **агента Smart PC** (Windows) и **прошивки донгла Smart PC On Dongle** (ESP32‑S3) с 0.5.0 по текущие версии: **агент 0.7.9** и **прошивка 0.7.5**.
-Версии агента и прошивки независимы; в разделе релизов лежат только актуальные файлы (`releases/agent-0.7.9/`, `releases/firmware-0.7.5/`), промежуточные версии доступны в истории git/по тегам и не публикуются отдельными папками. Формат — по мотивам Keep a Changelog; даты — 2026.
+Здесь — история **агента Smart PC** (Windows) и **прошивки донгла Smart PC On Dongle** (ESP32‑S3) с 0.5.0 по текущие версии: **агент 0.7.10** и **прошивка 0.7.5**.
+Версии агента и прошивки независимы; в разделе релизов лежат только актуальные файлы (`releases/agent-0.7.10/`, `releases/firmware-0.7.5/`), промежуточные версии доступны в истории git/по тегам и не публикуются отдельными папками. Формат — по мотивам Keep a Changelog; даты — 2026.
 
 Обозначения: **[A]** — агент, **[F]** — прошивка. SHA‑256: для текущих релизов — полные (см. `SHA256SUMS*` и `updates/*.json`), для архивных — первые 8 знаков.
 
 ## Текущие релизы
 
-**Зеркало и публикация:** GitHub — [`SultanovHomeLab/smart-pc-on-dongle`](https://github.com/SultanovHomeLab/smart-pc-on-dongle) (витрина, зеркало исходников и фидов); SourceCraft — [`sultanovhomelab/smart-pc-on-dongle`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle), релиз [`v0.7.9`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.9) (вложения: `SmartPC-Setup-0.7.9.exe`, `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin` + автоархивы исходников). **В фидах GitHub** (`updates/agent.json`, `updates/firmware.json`) `setup_url` — ассет релиза SourceCraft (`sourcecraft.dev/api/attachments/<id>` → 302 → подписанный `storage.yandexcloud.net`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW: агент проверяет обновления по фидам GitHub, а скачивает Setup и образы прошивки с SourceCraft. Файлы в `releases/` на GitHub — копии для ручного скачивания. (В 0.7.8 ссылки в фидах вели на RAW SourceCraft, коммит `67ec31d…`.)
+**Зеркало и публикация:** GitHub — [`SultanovHomeLab/smart-pc-on-dongle`](https://github.com/SultanovHomeLab/smart-pc-on-dongle) (витрина, зеркало исходников и фидов); SourceCraft — [`sultanovhomelab/smart-pc-on-dongle`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle), релиз [`v0.7.10`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.10) (вложения: `SmartPC-Setup-0.7.10.exe`, `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin` + автоархивы исходников). **В фидах GitHub** (`updates/agent.json`, `updates/firmware.json`) `setup_url` — ассет релиза SourceCraft (`sourcecraft.dev/api/attachments/<id>` → 302 → подписанный `storage.yandexcloud.net`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW: агент проверяет обновления по фидам GitHub, а скачивает Setup и образы прошивки с SourceCraft. Файлы в `releases/` на GitHub — копии для ручного скачивания. (0.7.8–0.7.9: ссылки в фидах вели на SourceCraft RAW/ассет; в 0.7.9 введены `setup_url`-ассет и `setup_fallback_url`.)
 
-### Агент 0.7.9 — 31.12.2026 [A]
+### Агент 0.7.10 — 31.12.2026 [A]
+
+**Технический выпуск: та же функциональность, что в 0.7.9; версия поднята для проверки живого самообновления 0.7.9→0.7.10.**
+
+- **Изменения:** только версия (0.7.9 → 0.7.10) и сопутствующие версионные строки/локализация/тесты; функциональность 0.7.9 не менялась; встроенная прошивка **0.7.5** не менялась (full `A48CA16F…` 1 678 432, manifest `DFF3F679…` 1 933).
+- **Зачем:** живой тест самообновления 0.7.9→0.7.10 (многопоточный загрузчик Setup с ассета SourceCraft, запасной GitHub raw — `setup_fallback_url`, прогресс «Скачивание: NN%», «Обновить агент из файла…»).
+- **Проверено (headless):** **751 тест** (3 полных прогона; тот же набор, что в 0.7.9). **Живьём 0.7.9/0.7.10 ещё не проверялись** (UAC, самообновление 0.7.9→0.7.10, OTA, авточек, визуал) — будет проверено после публикации.
+- **Файлы:** `releases/agent-0.7.10/` — `SmartPC-Setup-0.7.10.exe` 62 851 861 Б (`3FF23D79…`), `SmartPC.exe` 67 554 179 Б (`AF66A883…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`). `releases/agent-0.7.9/` из репозитория удалён (0.7.9 — история; в `releases/` только 0.7.10 и прошивка 0.7.5).
+- **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.10`; фиды — на GitHub, `setup_url` — ассет SourceCraft (`/api/attachments/<id>`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
+
+### Агент 0.7.9 — 31.12.2026 [A] — предыдущий релиз (в `releases/` заменён 0.7.10; см. историю ниже)
 
 **Быстрая многопоточная загрузка Setup, «Обновить агент из файла…», исправления m2/M1 и одна кнопка мастера.**
 
@@ -21,7 +31,7 @@
 - **Одна кнопка мастера:** вместо «Прошить новую плату…» + «Восстановить мою плату…» — одна **«Прошить или восстановить плату…»** (EN “Flash or restore the board…”); режим «Новая плата»/«Восстановить мою плату» выбирается в мастере.
 - **Прогресс:** «Скачивание: NN% (X,Y / 62,8 МБ)» (EN “Downloading: NN% (X / Y)”) в строке статуса, не чаще ~5 раз/с.
 - **Проверено (headless):** **751 тест** (724 из 0.7.8 + 27: 15 `SetupDownloadTests`, 7 `AgentUpdateFileRulesTests`, 4 `GitHubUpdateTests`, `LocalizationTests.V079`), 3 полных прогона; встроенная прошивка 0.7.5 не менялась. **Живьём 0.7.9 ещё не проверялся** (UAC, самообновление 0.7.9→0.7.10, OTA, авточек, визуал) — будет проверено после публикации.
-- **Файлы:** `releases/agent-0.7.9/` — `SmartPC-Setup-0.7.9.exe` 62 851 677 Б (`84A535C0…`), `SmartPC.exe` 67 554 173 Б (`2298A0FC…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`). `releases/agent-0.7.8/` из репозитория удалён (0.7.8 — история; в `releases/` только 0.7.9 и прошивка 0.7.5).
+- **Файлы (архив; в текущем `releases/` не хранятся):** `releases/agent-0.7.9/` — `SmartPC-Setup-0.7.9.exe` 62 851 677 Б (`84A535C0…`), `SmartPC.exe` 67 554 173 Б (`2298A0FC…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`). `releases/agent-0.7.8/` из репозитория удалён (0.7.8 — история; в `releases/` только 0.7.9 и прошивка 0.7.5).
 - **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.9`; фиды — на GitHub, `setup_url` — ассет SourceCraft, `setup_fallback_url` — GitHub raw; `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
 - **0.7.8:** живой тест «кнопкой» 0.7.7→0.7.8 не прошёл из‑за канала (GitHub raw ~100–140 КБ/с → тайм‑аут 300 с; SourceCraft RAW ~170–200 КБ/с → обрыв `ResponseEnded`); 0.7.8 установлен вручную. Ограничение 0.7.8 (один поток, тайм‑аут 300 с) исправлено в 0.7.9.
 

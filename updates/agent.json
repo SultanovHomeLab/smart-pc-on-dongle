@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.10",
-  "releasedAt": "2026-12-31T13:24:05Z",
-  "notes": "Технический выпуск: та же функциональность, что в 0.7.9. Быстрая многопоточная загрузка обновления (SourceCraft — основной источник, GitHub — запасной): докачка, тайм-аут по бездействию, прогресс в процентах и мегабайтах; кнопка «Обновить агент из файла…»; исправлен диалог проверки обновлений (при актуальной версии больше не пишет «Доступно обновление»); одна кнопка мастера прошивки «Прошить или восстановить плату…».",
-  "setup_url": "https://sourcecraft.dev/api/attachments/158806814832509449",
-  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.10/SmartPC-Setup-0.7.10.exe",
-  "setup_size": 62851861,
-  "setup_sha256": "3ff23d7906fbddda25855fa0f907b55d87da5e98df7e13f4fcf02140b4b3441d",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/0c2f32f5d833f0ddf7517a2c2ce024253de92d7d/releases/agent-0.7.10/SmartPC.exe",
-  "exe_size": 67554179,
-  "exe_sha256": "af66a883730ca1334e5995b903c6e85404098d517e85c8da1e5ac80c6619f911"
+  "version": "0.7.11",
+  "releasedAt": "2026-12-31T15:32:57Z",
+  "notes": "Понятные сообщения проверки обновлений: теперь всегда видно, о чём версия — «Агент: установлена последняя версия (…)» и «Прошивка донгла: установлена актуальная версия (…)»; «Агент: доступно обновление X (установлена Y). Нажмите «Обновить агент».»; строка статуса «Доступно: агент X · прошивка донгла Y». Только тексты; логика и поведение не менялись.",
+  "setup_url": "https://sourcecraft.dev/api/attachments/158819791891643273",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.11/SmartPC-Setup-0.7.11.exe",
+  "setup_size": 62855391,
+  "setup_sha256": "e7060525ed6f88b875ee08e512067c8c8934d741db2e95a669cf9996fa27978b",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/ccec5356dcff42ed6fc15b1eeb5fd64ddedc110a/releases/agent-0.7.11/SmartPC.exe",
+  "exe_size": 67554353,
+  "exe_sha256": "edfa1e54aa370372d3d1571a0e6034caa32a65f63eb693c6eee49eea5f12cef3"
 }

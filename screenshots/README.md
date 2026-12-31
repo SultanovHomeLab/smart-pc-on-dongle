@@ -31,7 +31,7 @@
 | «Сопряжение»: не сопряжено / окно сопряжения + QR | `pairing_window_ru.png` | `pairing_window_en.png` |
 | «Сопряжение»: подтверждение «Сбросить сопряжение» | `pairing_reset_confirm_ru.png` | `pairing_reset_confirm_en.png` |
 | «Сопряжение»: после сброса (авто‑QR) | `pairing_after_reset_ru.png` | `pairing_after_reset_en.png` |
-| «Обновление»: сообщения проверки 0.7.11 («Агент: …» / «Прошивка донгла: …») | `update_check_ru.png` | `update_check_en.png` |
+| «Обновление»: сообщения проверки 0.7.11 («Агент: …» / «Прошивка донгла: …») | `update_check_ru.png` — **есть** (реальный 0.7.11, 31.12.2026 20:51: диалог «Агент: установлена последняя версия (0.7.11).» / «Прошивка донгла: установлена актуальная версия (0.7.5).»; 396×165, 6 453 Б) | `update_check_en.png` (пока нет) |
 | «Обновление»: многопоточное скачивание «Скачивание: NN% (X,Y / 62,8 МБ)» | `update_download_ru.png` | `update_download_en.png` |
 | «Обновление»: «Обновить агент из файла…» | `update_agent_file_ru.png` | `update_agent_file_en.png` |
 | «Обновление»: прошивка обновлена (сообщение о результате) | `update_done_ru.png` | `update_done_en.png` |

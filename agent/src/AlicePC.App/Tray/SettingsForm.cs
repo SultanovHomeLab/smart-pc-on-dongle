@@ -4577,7 +4577,9 @@ internal sealed class SettingsForm : Form
             if (agentCheck.Agent != null)
             {
                 _log.Info($"UPDATE agent available version={agentCheck.Agent.Version} current={currentAgent}");
-                info.Append(T("update.agentAvailable", agentCheck.Agent.Version));
+                // v0.7.11: the message names the agent and shows both versions: the available one and the
+                // installed one ("Агент: доступно обновление 0.7.11 (установлена 0.7.10). …").
+                info.Append(T("update.agentAvailable", agentCheck.Agent.Version, currentAgent));
             }
             else if (agentCheck.Checked)
             {

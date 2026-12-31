@@ -934,8 +934,10 @@ public class LocalizationTests
         Assert.Contains("agent", L10n.Get("en", "update.availableAgent"));
         Assert.Contains("прошивка", L10n.Get("ru", "update.availableFirmware"));
         Assert.Contains("firmware", L10n.Get("en", "update.availableFirmware"));
-        Assert.Contains("последняя версия", L10n.Get("ru", "update.allUpToDate"));
-        Assert.Contains("latest version", L10n.Get("en", "update.allUpToDate"));
+        // v0.7.11: the summary names BOTH: the agent and the dongle firmware ("Агент и прошивка донгла:
+        // установлены последние версии.").
+        Assert.Contains("последние версии", L10n.Get("ru", "update.allUpToDate"));
+        Assert.Contains("latest versions", L10n.Get("en", "update.allUpToDate"));
         Assert.Contains("Обновить агент", L10n.Get("ru", "update.agentApply"));
         Assert.Contains("Update agent", L10n.Get("en", "update.agentApply"));
         // The confirmation names the version and the size and says that Windows will ask for confirmation (UAC is
@@ -995,15 +997,21 @@ public class LocalizationTests
             Assert.Contains("{1}", L10n.Get(lang, "update.minVersion"));
         }
 
-        Assert.Contains("Донгл не подключён", L10n.Get("ru", "update.needDongle"));
-        Assert.Contains("dongle is not connected", L10n.Get("en", "update.needDongle"));
-        Assert.Contains("актуальная версия", L10n.Get("ru", "update.upToDate"));
-        Assert.Contains("up to date", L10n.Get("en", "update.upToDate"));
+        // v0.7.11: every firmware notice starts with "Прошивка донгла: …" / "Dongle firmware: …" — the
+        // version in the manual-check dialog is never left without an owner.
+        Assert.Contains("Прошивка донгла: донгл не подключён", L10n.Get("ru", "update.needDongle"));
+        Assert.Contains("Dongle firmware: the dongle is not connected", L10n.Get("en", "update.needDongle"));
+        Assert.Contains("Прошивка донгла: установлена актуальная версия", L10n.Get("ru", "update.upToDate"));
+        Assert.Contains("Dongle firmware: the installed version is up to date", L10n.Get("en", "update.upToDate"));
+        Assert.Contains("Прошивка донгла: в источнике версия", L10n.Get("ru", "update.downgradeNotOffered"));
         Assert.Contains("старше", L10n.Get("ru", "update.downgradeNotOffered"));
+        Assert.Contains("Dongle firmware: the source has version", L10n.Get("en", "update.downgradeNotOffered"));
         Assert.Contains("older", L10n.Get("en", "update.downgradeNotOffered"));
-        Assert.Contains("Обновление прошивки пока недоступно", L10n.Get("ru", "update.needOta"));
-        Assert.Contains("not available yet", L10n.Get("en", "update.needOta"));
+        Assert.Contains("Прошивка донгла: обновление пока недоступно", L10n.Get("ru", "update.needOta"));
+        Assert.Contains("Dongle firmware: the update is not available yet", L10n.Get("en", "update.needOta"));
+        Assert.Contains("Прошивка донгла: для обновления нужна версия не ниже", L10n.Get("ru", "update.minVersion"));
         Assert.Contains("не ниже", L10n.Get("ru", "update.minVersion"));
+        Assert.Contains("Dongle firmware: updating requires version", L10n.Get("en", "update.minVersion"));
         Assert.Contains("or newer", L10n.Get("en", "update.minVersion"));
 
         // Same simple-wording rule as the rest of the Update tab (no manifest/slot/sha/chunk/timeout jargon).
@@ -1083,6 +1091,139 @@ public class LocalizationTests
         foreach (var lang in new[] { "ru", "en" })
         {
             foreach (var key in keys)
+            {
+                var value = L10n.Get(lang, key);
+                foreach (var word in forbidden)
+                {
+                    Assert.False(value.Contains(word, StringComparison.OrdinalIgnoreCase), $"{lang} '{key}' must not contain technical jargon '{word}': {value}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void V081_UpdateCheckWording_NamesTheAgentAndTheDongleFirmware()
+    {
+        // v0.7.11 (; the user's remark after the 0.7.9→0.7.10 live test): "Установлена актуальная версия
+        // (0.7.5)." did not say whose version it is. Every line of the update check (status line, manual-check details,
+        // notices, the "UPDATE check result" log) now names its owner: "Агент: …" / "Agent: …" for the agent and
+        // "Прошивка донгла: …" / "Dongle firmware: …" for the dongle firmware.
+        var agentKeys = new[] { "update.agentUpToDate", "update.agentAvailable", "update.agentCheckFailed" };
+        var firmwareKeys = new[]
+        {
+            "update.upToDate", "update.found", "update.ready", "update.readyReinstall", "update.reinstallFound",
+            "update.needDongle", "update.needOta", "update.minVersion", "update.downgradeNotOffered",
+            "update.reinstallNote", "update.reinstallConfirm", "update.availableFirmware", "update.allUpToDate",
+            "update.fileSameVersion",
+        };
+
+        foreach (var key in agentKeys)
+        {
+            var ru = L10n.Get("ru", key);
+            var en = L10n.Get("en", key);
+            Assert.StartsWith("Агент: ", ru);
+            Assert.StartsWith("Agent: ", en);
+            // An agent line must not talk about the firmware.
+            Assert.DoesNotContain("прошивк", ru, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("firmware", en, StringComparison.OrdinalIgnoreCase);
+        }
+
+        foreach (var key in firmwareKeys)
+        {
+            var ru = L10n.Get("ru", key);
+            var en = L10n.Get("en", key);
+            // The summary names BOTH owners; the status-line part is lowercase; the reinstall note starts with
+            // "Текущая версия прошивки донгла"; everything else starts with the dongle-firmware label.
+            var ruPrefix = key switch
+            {
+                "update.allUpToDate" => "Агент и прошивка донгла",
+                "update.availableFirmware" => "прошивка донгла",
+                "update.reinstallNote" or "update.reinstallConfirm" => "Текущая версия прошивки донгла",
+                _ => "Прошивка донгла",
+            };
+            var enPrefix = key switch
+            {
+                "update.allUpToDate" => "Agent and dongle firmware",
+                "update.availableFirmware" => "dongle firmware",
+                "update.reinstallNote" or "update.reinstallConfirm" => "The current dongle firmware version",
+                _ => "Dongle firmware",
+            };
+            Assert.StartsWith(ruPrefix, ru);
+            Assert.StartsWith(enPrefix, en);
+        }
+
+        // Placeholders the callers pass: agentAvailable(available, installed) — the new second argument; agentUpToDate/
+        // upToDate/ready/readyReinstall/reinstallFound/reinstallNote/reinstallConfirm/fileSameVersion and the status-line
+        // part availableFirmware — one version; found(version, size); downgradeNotOffered(feed, current);
+        // minVersion(required, current); agentCheckFailed/needDongle/needOta/allUpToDate — none.
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            Assert.Contains("{0}", L10n.Get(lang, "update.agentAvailable"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.agentAvailable"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.agentUpToDate"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "update.agentCheckFailed"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.upToDate"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.found"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.found"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.ready"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.readyReinstall"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.reinstallFound"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.reinstallNote"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.reinstallConfirm"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.downgradeNotOffered"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.downgradeNotOffered"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.minVersion"));
+            Assert.Contains("{1}", L10n.Get(lang, "update.minVersion"));
+            Assert.Contains("{0}", L10n.Get(lang, "update.availableFirmware"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "update.needDongle"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "update.needOta"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "update.allUpToDate"));
+        }
+
+        // The exact lines of the 0.7.9→0.7.10 live test in the manual check: each version now has its owner.
+        Assert.Equal("Агент: установлена последняя версия (0.7.10).",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("ru", "update.agentUpToDate"), "0.7.10"));
+        Assert.Equal("Прошивка донгла: установлена актуальная версия (0.7.5).",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("ru", "update.upToDate"), "0.7.5"));
+        Assert.Equal("Agent: the latest version is installed (0.7.10).",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("en", "update.agentUpToDate"), "0.7.10"));
+        Assert.Equal("Dongle firmware: the installed version is up to date (0.7.5).",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("en", "update.upToDate"), "0.7.5"));
+        // The available-agent line shows the available version and the installed one.
+        Assert.Equal("Агент: доступно обновление 0.7.11 (установлена 0.7.10). Нажмите «Обновить агент».",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("ru", "update.agentAvailable"), "0.7.11", "0.7.10"));
+        Assert.Equal("Agent: update 0.7.11 is available (installed: 0.7.10). Click “Update agent”.",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("en", "update.agentAvailable"), "0.7.11", "0.7.10"));
+
+        // The status line with both updates available: "Доступно: агент X · прошивка донгла Y" — the parts are built by
+        // UpdateStatusLine exactly like this (T(availableAgent, version), T(availableFirmware, version), T(available, join)).
+        var ruParts = new[]
+        {
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("ru", "update.availableAgent"), "0.7.11"),
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("ru", "update.availableFirmware"), "0.7.5"),
+        };
+        Assert.Equal("Доступно: агент 0.7.11 · прошивка донгла 0.7.5",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("ru", "update.available"), string.Join(" · ", ruParts)));
+        var enParts = new[]
+        {
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("en", "update.availableAgent"), "0.7.11"),
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("en", "update.availableFirmware"), "0.7.5"),
+        };
+        Assert.Equal("Available: agent 0.7.11 · dongle firmware 0.7.5",
+            string.Format(CultureInfo.InvariantCulture, L10n.Get("en", "update.available"), string.Join(" · ", enParts)));
+        // The "everything is up to date" status line names both owners.
+        Assert.Equal("Агент и прошивка донгла: установлены последние версии.", L10n.Get("ru", "update.allUpToDate"));
+        Assert.Equal("Agent and dongle firmware: the latest versions are installed.", L10n.Get("en", "update.allUpToDate"));
+
+        // Same plain-wording rule as the rest of the Update tab (no manifest/slot/sha/chunk/timeout jargon).
+        var forbidden = new[]
+        {
+            "слот", "slot", "образ", "ota=1", "манифест", "manifest", "app_url", "флешер", "flasher",
+            "таймаут", "timeout", "сеанс", "chunk", "SHA-256", "sha256", "ESP-IDF", "alice_matter", "OTA-",
+        };
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            foreach (var key in agentKeys.Concat(firmwareKeys))
             {
                 var value = L10n.Get(lang, key);
                 foreach (var word in forbidden)

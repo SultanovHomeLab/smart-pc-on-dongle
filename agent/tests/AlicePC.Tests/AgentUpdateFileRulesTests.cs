@@ -207,6 +207,32 @@ public class AgentUpdateFileRulesTests
     }
 
     [Fact]
+    public void SettingsForm_UpdateCheckMessages_PassTheInstalledAgentVersion_AndKeepTheAgentLineBeforeTheFirmwareLine()
+    {
+        // v0.7.11: the agent line now shows the available version and the installed one
+        // ("Агент: доступно обновление 0.7.11 (установлена 0.7.10). …") — the call passes currentAgent as the 2nd
+        // argument; the firmware line with its "Прошивка донгла: …" label stays AFTER the agent line in the manual-check
+        // details. Only texts + this one argument changed: the classification, the m2 order and the status line are the same.
+        var form = ReadSource("agent", "src", "AlicePC.App", "Tray", "SettingsForm.cs");
+        Assert.Contains("info.Append(T(\"update.agentAvailable\", agentCheck.Agent.Version, currentAgent));", form);
+        Assert.Contains("info.Append(T(\"update.agentUpToDate\", currentAgent));", form);
+        Assert.Contains("info.Append(T(\"update.agentCheckFailed\"));", form);
+        var agentLine = form.IndexOf("info.Append(T(\"update.agentAvailable\", agentCheck.Agent.Version, currentAgent));", StringComparison.Ordinal);
+        var firmwareNotice = form.IndexOf("var noticeKey = UpdateOfferRules.NoticeKey(offerOutcome)!;", StringComparison.Ordinal);
+        Assert.True(agentLine > 0 && firmwareNotice > agentLine, "the agent lines come before the firmware line in the details");
+
+        // The firmware lines all come from the labelled L10n keys (the texts are checked in LocalizationTests.V081).
+        Assert.Contains("UpdateOfferOutcome.UpToDate => T(noticeKey, currentFw),", form);
+        Assert.Contains("info.Append(T(\"update.found\", manifest.Version, manifest.AppSize, manifest.AppSha256));", form);
+        Assert.Contains("info.Append(T(reinstall ? \"update.readyReinstall\" : \"update.ready\", manifest.Version));", form);
+        Assert.Contains("T(\"update.availableFirmware\", _firmwareAvailable)", form);
+        Assert.Contains("_lblUpdateAvailable.Text = T(\"update.available\", string.Join(\" · \", parts));", form);
+        Assert.Contains("_lblUpdateAvailable.Text = T(\"update.allUpToDate\");", form);
+        Assert.Contains("info.Append(T(\"update.reinstallFound\", manifest.Version));", form);
+        Assert.Contains("info.Append('\\n').Append(T(\"update.notes\", humanNotes));", form);
+    }
+
+    [Fact]
     public void BoardWizard_IsOneButton_AndTheModeIsChosenInsideTheWizard()
     {
         // v0.7.9 (UX): the Update tab had two buttons ("Flash a new board…" / "Restore my board…") that opened

@@ -1,12 +1,14 @@
 # PUBLISH_CHECKLIST — публикация репозитория `SultanovHomeLab/smart-pc-on-dongle`
 
-Служебная памятка сопровождающему. Секретов не содержит; в репозиторий входит. Значения, помеченные **TBD**, заполняются из фактических релизов при их готовности (не выдумывать).
+Служебная памятка сопровождающему. Секретов не содержит; в репозиторий входит. Значения — из фактических релизов и проверок (не выдумывать). Статус на 15:55: релизы 0.7.8/0.7.5, SHA/размеры, фиды, тесты, F2, скриншоты и зеркало SourceCraft заполнены; открыто — тег GitHub `v0.7.8` и GitHub Release (сопровождающий) и успешное самообновление «кнопкой» (0.7.9+).
 
 - **Репозиторий:** `https://github.com/SultanovHomeLab/smart-pc-on-dongle` (организация и имя подтверждены пользователем 31.12.2026 ~11:30).
 - **Raw-база:** `https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/` — используется в `updates/*.json` и в `agent/src/AlicePC.Core/Update/GitHubUpdate.cs` (`Owner`/`Repository`/`Branch`; при смене репозитория — одна правка здесь).
 - **Версии:** агент **0.7.8** — финальный тег **`v0.7.8`** (0.7.7 — промежуточный тестовый билд, в репозиторий не кладётся), прошивка **0.7.5** (в «Об устройстве» Яндекса — **75**).
 - **Лицензия:** Apache‑2.0, «Copyright 2026 Home Lab» — подтверждено.
 - **Пуш:** из подготовки НЕ выполняется; remote в staging не добавляется. Пуш делает ответственный за публикацию (владелец/сопровождающий).
+
+- **Статус на 31.12 15:55:** GitHub `main` = `6f9fa04` (этот коммит — `docs/screenshots/SourceCraft` notes; см. `git log`); SourceCraft зеркало `sultanovhomelab/smart-pc-on-dongle` (публичный, `main` = `6f9fa04`); **релиз SourceCraft [`v0.7.8`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.8) опубликован** (тег `67ec31d`; вложения: `SmartPC-Setup-0.7.8.exe`, `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin` + автоархивы; exe/bootloader/PT/manifest/SUMS — в репозитории). **Фиды — на GitHub** (`raw.githubusercontent.com/.../main/updates/*.json`), а ссылки на файлы в них (`setup_url`, `exe_url`, `full_url`, `app_url`) — на **RAW SourceCraft** (`raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d…/releases/…`); агент проверяет обновления по фидам GitHub, скачивает — с SourceCraft. Скриншоты `screenshots/v0.7.8/` — 7 файлов (board + flash-board‑01/02/03/03b/04/05). **0.7.8 установлен вручную** (Setup `68BC6334…`, служба/трей 0.7.8, config `22AD42F5…`); **живой тест «кнопкой» 0.7.7→0.7.8 не прошёл из‑за канала:** GitHub raw ~100–140 КБ/с → тайм‑аут 300 с (19 528 384 из 62 830 959 Б); SourceCraft RAW ~170–200 КБ/с → обрыв `network … ResponseEnded` через ~2:37. **Тег GitHub `v0.7.8` и GitHub Release — за сопровождающий;** push из подготовки не выполняется.
 
 ## 1. Состав репозитория
 
@@ -25,7 +27,7 @@
 | `releases/firmware-0.7.5/` | `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin`, `smartpc-0.7.5_bootloader.bin`, `smartpc-0.7.5_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS` | **готово (6 файлов; SUMS 5/5)** |
 | `updates/agent.json`, `updates/firmware.json` | фиды с абсолютными HTTPS‑URL на `releases/…` | **готово (0.7.8 + 0.7.5; `make_feeds.ps1 -CheckOnly` — OK)** |
 | `pairing-label.png`, `pairing-qr.png` | карточка и QR; payload/код публичные | готово (декодируются в `MT:-24J0S0.038Y617P910`) |
-| `screenshots/v0.7.8/` | `board-esp32-s3-super-mini.png`, `flash-board-01.png` … `flash-board-05.png` (встроены в README), скриншоты вкладок RU/EN (см. `screenshots/README.md`) | **в работе: board — есть; flash-board-01..05 и UI — сопровождающий после установки 0.7.8; коммит разрешён до скриншотов, тег — после** |
+| `screenshots/v0.7.8/` | `board-esp32-s3-super-mini.png`, `flash-board-01.png`, `flash-board-02.png`, `flash-board-03.png`, `flash-board-03b.png`, `flash-board-04.png`, `flash-board-05.png` (встроены в README), дополнительные скриншоты вкладок RU/EN — по желанию (см. `screenshots/README.md`) | **готово (7 файлов; 01/04/05 — установленный 0.7.8, 02/03/03b — мастер на демо‑эмуляторе); вошло в коммит; тег — после проверки сопровождающим** |
 | `.github/ISSUE_TEMPLATE/` | `compatibility_report.md` (RU/EN: экосистема, версия, платформа, прошивка, результат, описание, логи), `config.yml` (Issues открыты, ссылка на README) | готово |
 
 Служебные файлы подготовки (локальный санитайзер, генератор/проверка фидов, отчёты, планы) в репозиторий **не входят**: каталог подготовки указан в `.gitignore`; в коммите его быть не должно.
@@ -73,7 +75,7 @@
 4. Скопировать финальные исходники: `agent/` (0.7.8, без bin/obj/artifacts/screenshots; **включая** `src/AlicePC.Core/Assets/Firmware/smartpc-full-0.7.5.bin` + `smartpc-manifest.json` + `pairing-qr.png`, `tools/IconGen`), `firmware/alice_idf/` (0.7.5: `main/*`, `CMakeLists.txt`, `partitions.csv`, `sdkconfig.defaults`, `sdkconfig`, `dependencies.lock`, `main/idf_component.yml`). **Проверить соответствие релизам:** `agent/VERSION`=0.7.8, `EmbeddedFirmware`/`Assets/Firmware` = 0.7.5, `firmware/CMakeLists.txt` = 0.7.5/75, `app_main.cpp` = 0.7.5.
 5. Прогнать локальный санитайзер по финальной копии и полный аудит; проверить, что публичные `agent/README.md` и `firmware/alice_idf/README.md` не перезаписаны копированием.
 6. Сгенерировать `updates/agent.json` и `updates/firmware.json` по схеме из `docs/updates.md` (фид прошивки = `smartpc-manifest.json` с абсолютными `full_url`/`app_url`; фид агента — `schemaVersion`, `version`, `notes?`, `setup_url/setup_size/setup_sha256`, `exe_url/exe_size/exe_sha256?`); проверить SHA/размеры/URL; после push — raw‑URL.
-7. Обновить `CHANGELOG.md`/`README.md`/`PUBLISH_CHECKLIST.md` фактическими SHA/размерами/датами. **F2 заполнен (факты 14:3x):** причина — переполнение стека задачи `wifi` (6656 Б) при логировании через лог‑хук ESP_LOG→USB CDC и гонка общего буфера; фикс — стек `wifi` 9728 Б, потокобезопасный лог‑хук, CHIP 12288 Б; проверено — 8 первых добавлений подряд (6 на `logfix2` + 2 на финальной 0.7.5) без паник/перезагрузок. `TBD`/`TODO(F2)` из README/CHANGELOG/known-issues убраны; `TODO(F2)` из README удалён.
+7. Обновлять `CHANGELOG.md`/`README.md`/`PUBLISH_CHECKLIST.md` фактическими SHA/размерами/датами. **F2 заполнен (факты 14:3x):** причина — переполнение стека задачи `wifi` (6656 Б) при логировании через лог‑хук ESP_LOG→USB CDC и гонка общего буфера; фикс — стек `wifi` 9728 Б, потокобезопасный лог‑хук, CHIP 12288 Б; проверено — 8 первых добавлений подряд (6 на `logfix2` + 2 на финальной 0.7.5) без паник/перезагрузок. `TBD`/`TODO(F2)` из README/CHANGELOG/known-issues убраны. **15:55:** добавлены фактические скриншоты (включая `flash-board-03b.png`), зеркало SourceCraft, оговорка о медленном канале; `TBD` в публичных `.md` не осталось.
 8. Проверить сборку/тесты staging‑агента, если позволяет окружение: `tools\dotnet8\dotnet.exe test publish_staging\agent\tests\AlicePC.Tests\AlicePC.Tests.csproj -c Release` (ссылки на `tools\` корня) либо `dotnet test` из PATH; результат записать в этот файл (блок «Проверки» ниже).
 9. Проверить ссылки README/docs (все относительные ссылки существуют), декодирование QR (`zxingcpp`/сканер), `matter_qr_payload.py` → `MT:-24J0S0.038Y617P910`.
 10. Убедиться, что служебный каталог подготовки не попадёт в коммит (`.gitignore`); удалить временные файлы.
@@ -84,11 +86,11 @@
 - `updates/firmware.json` — валидный JSON, абсолютные HTTPS‑URL, SHA/размеры/3 сегмента совпадают с манифестом: **OK**; `updates/agent.json` — **OK** (0.7.8; setup 62 830 959 `68bc6334…`, exe 67 539 467 `b1552d00…`; notes 279 симв.; `make_feeds.ps1 -CheckOnly` — все проверки пройдены).
 - `dotnet test` staging‑агента 0.7.8: **724/724 пройдено, 0 падений** (`tools\dotnet8\dotnet.exe test agent\tests\AlicePC.Tests\AlicePC.Tests.csproj -c Release`, ~32 с). Первый прогон дал 720/724: санитайзер заменил MAC в тестовых строках, но не в байтовом массиве `MockEsp32S3Rom.MacBytes` (`0x1C, 0x29, 0x04, 0xC6, 0xC7, 0x0C`) — заменено на `0x02, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE` в staging и добавлено правило в санитайзер; после этого 724/724. `agent\tests\AlicePC.Tests\MacAndLoggingTests.cs` — машинно‑зависимый хардкод MAC автора заменён нейтральным (скрипт `fix_staging_tests.ps1`).
 - QR: `pairing-qr.png`/`pairing-label.png` декодируются в `MT:-24J0S0.038Y617P910`: проверено ранее (файлы не менялись).
-- Относительные ссылки README/docs: **все резолвятся, кроме `screenshots/v0.7.8/flash-board-01..05.png`** (появятся после установки 0.7.8; коммит — до скриншотов, тег — после). Ссылки внутри `releases/agent-0.7.8/README.md` проверены отдельно — 0 битых.
+- Относительные ссылки README/docs: **все резолвятся, битых нет** (включая `board-esp32-s3-super-mini.png` и `flash-board-01/02/03/03b/04/05.png`; проверено 15:55). Ссылки внутри `releases/agent-0.7.8/README.md` проверены отдельно — 0 битых.
 
 ## 4. Git: коммит и тег
 
-> **Статус на 14:50:** `git init -b main` выполнен; локально `core.autocrlf=false`; добавлен `.gitattributes` (`* -text`) — файлы хранятся байт‑в‑байт, чтобы `SHA256SUMS*`/`updates/*.json` не ломались из‑за EOL при клоне. Коммит «Home Lab Smart PC 0.7.8 with firmware 0.7.5» (210 файлов, ~123 МиБ объектов), **без тега**; `remote` не добавлялся. Второй коммит — скриншоты `flash-board-01..05.png` (+ UI), затем annotated tag `v0.7.8`. Push/Release — сопровождающий.
+> **Статус:** 14:50 — `git init -b main`, `.gitattributes` (`* -text`), `core.autocrlf=false`, root‑commit `2702b0d` (210 файлов, ~123 МиБ). 14:54 — сопровождающий запушил `2702b0d` и `67ec31d` в GitHub и SourceCraft. 15:55 — в staging добавлены скриншоты `flash-board-01.png`, `02`, `03`, `03b`, `04`, `05` и правки README (RU+EN) / `screenshots/README.md` / `docs/updates.md` / `CHANGELOG.md` / `PUBLISH_CHECKLIST.md` (фактические скриншоты, зеркало SourceCraft, оговорка о медленном канале); **локальный коммит в ветке `main`, без push и без тега**. Annotated tag `v0.7.8`, push и GitHub Release — сопровождающий.
 
 Локальные `user.name`/`user.email` для этого репозитория задаются из личных данных владельца (в файлы репозитория они не записываются; значения — у ответственного). Пример:
 
@@ -117,24 +119,24 @@ git remote add origin https://github.com/SultanovHomeLab/smart-pc-on-dongle.git
 git push -u origin main --tags
 ```
 
-- GitHub → Releases: создать **`v0.7.8`** и приложить assets: `SmartPC-Setup-0.7.8.exe`, `SmartPC.exe`, `README.md`, `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.txt`, `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin`, `smartpc-0.7.5_bootloader.bin`, `smartpc-0.7.5_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS`, `updates/agent.json`, `updates/firmware.json` (или ссылку на raw). Отдельный релиз `v0.7.5` для прошивки не обязателен (старые версии не храним); при желании — тег `firmware-0.7.5` без отдельного релиза.
-- **GitHub Pages не нужен.** Сторонние площадки/репозитории не трогать.
-- После push: проверить raw‑URL фидов и ассетов, «Проверить обновления» в установленном 0.7.8, живой тест «Обновить прошивку» (USB/Wi‑Fi) и «Обновить агент» (для проверки самообновления нужен следующий релиз 0.7.9+; переход 0.7.7→0.7.8 был промежуточным тестом и в репозиторий не входит), `git ls-remote`/`git tag` на GitHub.
+- GitHub → Releases (делает **сопровождающий**): создать **`v0.7.8`** и приложить assets: `SmartPC-Setup-0.7.8.exe`, `SmartPC.exe`, `README.md`, `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.txt`, `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin`, `smartpc-0.7.5_bootloader.bin`, `smartpc-0.7.5_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS`, `updates/agent.json`, `updates/firmware.json` (или ссылку на raw). Отдельный релиз `v0.7.5` для прошивки не обязателен. **SourceCraft Release `v0.7.8` уже опубликован** (тег `67ec31d`): вложения — `SmartPC-Setup-0.7.8.exe`, `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin` + автоархивы исходников.
+- **GitHub Pages не нужен.** Зеркало — SourceCraft; других сторонних площадок не трогать.
+- После push: проверить GET фидов на GitHub и файлов на SourceCraft RAW (нужен хеш коммита; HEAD не поддерживается), «Проверить обновления» в установленном 0.7.8, живой тест «Обновить прошивку» (USB/Wi‑Fi). **Живой тест «Обновить агент» 0.7.7→0.7.8 кнопкой не прошёл из‑за канала** (GitHub raw — тайм‑аут 300 с; SourceCraft RAW — обрыв `ResponseEnded`); 0.7.8 установлен вручную; для проверки самообновления нужен следующий релиз (0.7.9+), где планируются многопоточная загрузка/докачка/прогресс. `git ls-remote`/`git tag` на GitHub.
 
 ## 5. Что проверить перед push (сводно)
 
 - [ ] `git status` clean; в коммите только публичные файлы; служебного каталога подготовки нет.
 - [ ] `releases/` — только `agent-0.7.8` (+ `firmware-0.7.5`); старых 0.5.x–0.7.6 нет.
-- [ ] SHA 4/4 (агент) и 5/5 (прошивка) совпадают с исходными релизами и фидами; фиды — валидный JSON с абсолютными HTTPS‑URL на `SultanovHomeLab/smart-pc-on-dongle/main/…`; `updates/firmware.json` = manifest + абсолютные URL.
+- [x] SHA 4/4 (агент) и 5/5 (прошивка) совпадают с исходными релизами; фиды — валидный JSON: лежат на GitHub (`raw.githubusercontent.com/.../main/updates/*.json`), а абсолютные HTTPS‑URL файлов внутри них ведут на SourceCraft RAW (`raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d…/releases/…`); `updates/firmware.json` = manifest + абсолютные URL.
 - [ ] `agent/VERSION`=0.7.8; `EmbeddedFirmware` = 0.7.5; `firmware/CMakeLists.txt` = 0.7.5/75; CHANGELOG/README — те же версии; «Яндекс 75».
 - [ ] Санитизация: нет реальных MAC/IP/SSID/serial/токенов/личных путей/внутренних отчётов/памяти проекта/номеров задач/правил для агентов/старых релизных каталогов/прежнего имени org/личного логина и e‑mail; `config.json` и логов нет; служебный каталог не в коммите.
 - [ ] QR/код/passcode/VID/PID/AUTH‑тег — как в README; QR декодируется; `pairing-label.png`/`pairing-qr.png` актуальны.
-- [ ] `README.md`/docs: нет упоминаний несуществующих UI‑элементов (строка «Источник», «Обзор…», поле‑лог — отсутствуют в 0.7.8); ссылки рабочие; **в `screenshots/v0.7.8/` есть `board-esp32-s3-super-mini.png` и `flash-board-01..05.png`** (иначе картинки в README будут битыми — либо добавить файлы, либо убрать ссылки); EN‑секция — зеркало новых разделов (What it is & why, Why it's great, Compatibility, What the board looks like, Flash a new board in 5 minutes, Support the project); бейджи/ссылки на releases и updates корректны.
+- [x] `README.md`/docs: нет упоминаний несуществующих UI‑элементов (строка «Источник», «Обзор…», поле‑лог — отсутствуют в 0.7.8); ссылки рабочие; **в `screenshots/v0.7.8/` есть `board-esp32-s3-super-mini.png` и `flash-board-01.png`, `02`, `03`, `03b`, `04`, `05`**; шаги 5–7 и подписи соответствуют фактическим кадрам; EN‑секция — зеркало (включая зеркало SourceCraft, оговорку о медленном канале); бейджи/ссылки корректны.
 - [ ] `.github/ISSUE_TEMPLATE/compatibility_report.md` и `config.yml` на месте; формулировки совместимости честные (Яндекс — проверено; другие — не проверялись, приглашение; DIY/без CSA).
 - [ ] Лицензии: Apache‑2.0 + THIRD‑PARTY; esptool помечен как внешний GPL‑2.0.
 - [ ] Тесты staging‑агента (если запускались) — результат записан; `dotnet test` 0 ошибок.
-- [ ] `git tag` — annotated `v0.7.8`; remote отсутствует; push выполнен ответственным; raw‑URL отвечают.
-- [ ] GitHub Release `v0.7.8` создан с assets; фид указывает на 0.7.8.
+- [ ] `git tag` — annotated `v0.7.8` (ставит сопровождающий после push/проверки); GitHub и SourceCraft `main` содержат новый коммит; GET фидов GitHub и SourceCraft RAW отвечают.
+- [ ] GitHub Release `v0.7.8` создан с assets (сопровождающий); SourceCraft Release `v0.7.8` уже опубликован; фид указывает на 0.7.8.
 
 ## 6. Вопросы/решения пользователя
 

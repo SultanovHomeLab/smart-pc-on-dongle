@@ -11,7 +11,7 @@
 | [protocol.md](protocol.md) | Протокол `@A|` v2: транспорт, команды, события, состояния, OTA (USB и Wi‑Fi), Wi‑Fi/AUTH, управление сопряжением, B1. |
 | [architecture.md](architecture.md) | Архитектура: компоненты, потоки данных, модель доверия, сборка и публикация. |
 | [yandex-integration.md](yandex-integration.md) | Как устройство выглядит и работает в «Доме с Алисой»; версия/кэш, уведомления, пересопряжение, ограничения. |
-| [updates.md](updates.md) | Автообновление из GitHub: `updates/agent.json`, `updates/firmware.json`, как выпустить обновление и проверить фиды. |
+| [updates.md](updates.md) | Автообновление: фиды `updates/agent.json`, `updates/firmware.json` на GitHub → файлы с RAW SourceCraft; как выпустить обновление и проверить фиды; ограничение 0.7.8 (один поток, 300 с). |
 | [known-issues.md](known-issues.md) | Известные проблемы и ограничения, что исправлено, что не проверялось; безопасность и принятые риски. |
 | [adr/](adr/) | Архитектурные решения: [0001 Matter over Wi‑Fi](adr/ADR-0001-matter-first.md), [0002 обновления через ПК-агент](adr/ADR-0002-usb-agent-updates.md), [0003 ESP-IDF + esp-matter](adr/ADR-0003-idf-esp-matter.md), [0004 USB HID + WOL + Windows-агент](adr/ADR-0004-usb-hid-wol-agent.md). |
 | [../PUBLISH_CHECKLIST.md](../PUBLISH_CHECKLIST.md) | Служебный чеклист публикации: состав, санитизация, SHA, шаги push/Releases. **В репозиторий входит** как памятка сопровождающему; секретов не содержит. |

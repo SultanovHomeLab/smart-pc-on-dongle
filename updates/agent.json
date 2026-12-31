@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.8",
-  "releasedAt": "2026-12-31T09:45:46Z",
-  "notes": "Автообновление агента и прошивки (SourceCraft; GitHub — зеркало); вкладка «Обновление» без строки источника, кнопки «Обзор…» и поля-лога; встроенная прошивка 0.7.5 (исправление F2); исправления по ревью 0.7.7: сообщения об исходах проверки, автопроверка при открытии вкладки, строгая проверка SHA-256.",
-  "setup_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/agent-0.7.8/SmartPC-Setup-0.7.8.exe",
-  "setup_size": 62830959,
-  "setup_sha256": "68bc633417c68b834920e94ea704c0c9540daa5fd1fb1816cd448d0920cf3a32",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/agent-0.7.8/SmartPC.exe",
-  "exe_size": 67539467,
-  "exe_sha256": "b1552d002aab7f30efd729885df9cec6e0c567079c4934d0f0d335b82bc6a54e"
+  "version": "0.7.9",
+  "releasedAt": "2026-12-31T13:10:36Z",
+  "notes": "Быстрая многопоточная загрузка обновления (SourceCraft — основной источник, GitHub — запасной): докачка, тайм-аут по бездействию, прогресс в процентах и мегабайтах; кнопка «Обновить агент из файла…»; исправлен диалог проверки обновлений (при актуальной версии больше не пишет «Доступно обновление»); одна кнопка мастера прошивки «Прошить или восстановить плату…».",
+  "setup_url": "https://sourcecraft.dev/api/attachments/158805458948243977",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.9/SmartPC-Setup-0.7.9.exe",
+  "setup_size": 62851677,
+  "setup_sha256": "84a535c0fad9bb46c950988df0c51680eca95b2538a49f6538dc4ca0d07e61fd",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/08599ee3d12578a2b74e0e3ea8cfaccf1d354387/releases/agent-0.7.9/SmartPC.exe",
+  "exe_size": 67554173,
+  "exe_sha256": "2298a0fcb0a04bacf221b26e838bd82a167b54f8c55db6824e0b8cb699174a32"
 }

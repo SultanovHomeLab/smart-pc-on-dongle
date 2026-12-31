@@ -1,0 +1,85 @@
+# Прошивка донгла Smart PC On Dongle (ESP32‑S3, ESP-IDF + esp-matter)
+
+Версия: **0.7.5** (версия для Яндекса — число **75**). Каталог `alice_idf` — историческое имя проекта (ранее AlicePC); прошивка собирается как проект `alice_matter`.
+Общее описание продукта — [главный README](../../README.md); протокол — [docs/protocol.md](../../docs/protocol.md); архитектура — [docs/architecture.md](../../docs/architecture.md); ADR — [ADR-0003](../../docs/adr/ADR-0003-idf-esp-matter.md), [ADR-0004](../../docs/adr/ADR-0004-usb-hid-wol-agent.md); ограничения — [docs/known-issues.md](../../docs/known-issues.md).
+
+## Железо
+
+- **ESP32‑S3 Super Mini**, 4 МБ Flash, USB‑C; встроенный WS2812 (GRB) на **GPIO48**; кнопка **BOOT** — GPIO0 (active low); **RESET** — EN.
+- Питание/связь — USB‑C; для режима «на зарядке» — любой USB‑блок питания (Wi‑Fi/Matter работают, USB-данных нет).
+- Ничего паять не нужно. Внешняя антенна не требуется.
+
+## Что умеет
+
+- **Matter over Wi‑Fi** (ESP-IDF 5.5.5 + esp-matter 1.5.1, Matter 1.5.1): собственный `DeviceInstanceInfoProvider` (Home Lab / Smart PC On Dongle / версия), собственный `CommissionableDataProvider` (disc 1443, passcode 59371482), Vendor ID `0xFFF1`, Product ID `0x8001` — **тестовые (DIY, не CSA)**; BLE — только на время сопряжения (`CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING`).
+- **Эндпоинты:** ep1 — основное «Умное устройство» (Casting Video Player `0x0023` rev 2; OnOff = состояние ПК); ep2 (Speaker/LevelControl) удалён; ep3 — Mode Select `0x0027` rev 1 (raw `0x0050`; Яндекс не отображает; `CurrentMode` NONVOLATILE); ep4–6 — три On/Off Light `0x0100` rev 3 (Гибернация / Сон / Выключение), взаимоисключающая группа с snap-back. Всего 6 эндпоинтов (1, 3, 4, 5, 6; ep2 отсутствует).
+- **USB composite (TinyUSB, esp_tinyusb 2.4.0):** CDC ACM (протокол `@A|` v2, строки ≤192 Б) + HID-клавиатура/мышь (SPACE/ESC/RCLICK/NONE) с remote wakeup; VID/PID **`303A:82A0`**, iSerial `REMOTEPC-<MAC>`; USB Serial/JTAG как консоль отключён (консоль UART0, GPIO43, 115200).
+- **Пробуждение:** Wake-on-LAN (magic packet, порты 9/7, broadcast + subnet broadcast, 3 отправки) и USB HID (только при USB); `EV|WAKE`.
+- **Wi‑Fi-резерв:** TCP-сервер 3232 (один клиент), UDP discovery 3232, AUTH HMAC‑SHA256 (`HomeLab-AUTH-v1`; токен 32 Б в NVS `alice_agent/wifi_token`, `PROVISION` только по USB), rate-limit 5/60 с, keepalive; USB-приоритет (`usb_priority`); B1 — быстрый reconnect (idle 30 с, вытеснение устаревшего клиента ≥20 с).
+- **Управление сопряжением:** `@A|PAIR` (GET/OPEN/CLOSE), `@A|RESET|PAIRING`, `@A|RESET|FULL` (только USB); `OPEN`/`CLOSE` — в CHIP-задаче (0.7.3+); на сопряжённом `PAIR|OPEN` → `ERR|cmd=PAIR|reason=commissioned` (0.7.2+); после `RESET`/BOOT 5 с/прошивки «как новая» — авто-окно 15 мин с BLE-рекламой; BOOT 5 с — аварийный сброс; BOOT+RESET — загрузчик.
+- **OTA:** два слота (`ota_0` 0x20000, `ota_1` 0x200000, по 1,875 МБ), rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`), валидация через 15 с; приём по USB CDC (0.3.0+) и по AUTH‑TCP/Wi‑Fi (0.7.0+); кадры `@A|OTA|BEGIN/READY/DATA/ACK/END/OK/ABORT`, ошибки `@A|OTA|ERR|code=…`; same-version образ допускается; при обрыве TCP/USB — быстрый abort, слот не активируется.
+- **Версия:** `PROJECT_VER`/`PROJECT_VER_NUMBER` в `CMakeLists.txt` (0.7.5/75; формула major*100+minor*10+patch, minor/patch ≤ 9). `FW_REPORT` (0.7.4+) периодически сообщает `BasicInformation.SoftwareVersion` подписанному контроллеру; карточку Яндекса надёжно обновляет пересопряжение.
+- **LED:** WS2812 GPIO48; boot белый → синее мигание (не сопряжено) / жёлтое (нет IP) / синий (ПК выкл) / зелёный (ПК вкл) / голубое мигание (пробуждение); BOOT hold — жёлто-красное, factory reset — красно-белое; OTA — цикл жёлтый→голубой→пурпурный, ошибка — 3 красные вспышки, OK — зелёная, валидация — бело-зелёная; wake — белая вспышка.
+- **0.7.5 (F2):** устранён ребут донгла после первого Wi‑Fi join при добавлении в «Дом с Алисой» (см. [CHANGELOG](../../CHANGELOG.md), [known-issues](../../docs/known-issues.md)).
+
+## Разделы Flash (`partitions.csv`)
+
+| Раздел | Тип | Смещение | Размер | Примечание |
+|---|---|---|---|---|
+| `nvs` | data/nvs | 0x9000 | 0x10000 | `alice_agent` (WOL/HID/настройки), `wifi_token`, `esp_matter_kvs` (сопряжение) |
+| `phy_init` | data/phy | 0x19000 | 0x1000 | не трогается OTA/прошивателем |
+| `otadata` | data/ota | 0x1A000 | 0x2000 | выбор слота; не трогается прошивателем |
+| `ota_0` | app/ota_0 | 0x20000 | 0x1E0000 | слот приложения |
+| `ota_1` | app/ota_1 | 0x200000 | 0x1E0000 | второй слот |
+
+Приложение ~1,55 МБ (app), полный образ ~1,68 МБ. **Прошивка «Прошить новую плату»/esptool** пишет 3 сегмента (bootloader 0x0, partition table 0x8000, app 0x20000); NVS/phy/otadata не пишутся. Полный образ (`smartpc-full-*.bin`) включает всё и стирает NVS/сопряжение — только для «как новая». **Не меняйте `partitions.csv` без пересборки/проверки OTA-таблицы** (flash 4 МБ).
+
+## Сборка
+
+Требования: **ESP-IDF 5.5.5** и инструменты; `scripts/env_idf.ps1` ожидает их в `tools/esp/esp-idf-v5.5.5` и `tools/espressif` (поправьте пути или задайте `IDF_PATH`/`IDF_TOOLS_PATH`). Компоненты `espressif/esp_matter` 1.5.1 и `espressif/esp_tinyusb` ^2.4.0 подтягиваются Component Manager по `main/idf_component.yml` и `dependencies.lock` в `managed_components/` (не коммитится; не патчить).
+
+```powershell
+. .\scripts\env_idf.ps1
+idf.py -C firmware\alice_idf build          # app-only ~1–2 мин; смена sdkconfig -> полная пересборка connectedhomeip ~15–20 мин
+```
+
+- `sdkconfig.defaults` — исходные настройки; `sdkconfig` в репозитории — текущая конфигурация сборки (4 МБ, `ota_0/ota_1`, rollback, `CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=8`, `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING=y`, USB Serial/JTAG выключен как консоль, TinyUSB CDC+HID, Wi‑Fi softAP выключен; секретов/SSID нет). После изменения `sdkconfig.defaults` удалите/пересоздайте `sdkconfig` (или `idf.py reconfigure`).
+- **Релиз:** `python scripts/build_firmware_full.py --version 0.7.5 --fw-number 75 --out-dir output/release/0.7.5` → `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin`, `smartpc-0.7.5_bootloader.bin`, `smartpc-0.7.5_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS`. Проверка: `python scripts/ota_release_selftest.py --release-dir output/release/0.7.5`. Готовые файлы — [`releases/firmware-0.7.5/`](../../releases/firmware-0.7.5/); фид — [`updates/firmware.json`](../../updates/firmware.json).
+- **Прошивка платы:** из агента («Обновление» → «Прошить новую плату…» → «Новая плата…»/«Восстановить мою плату…», встроенный full 0.7.5, авто-ловля ROM, фолбэк BOOT+RESET) или вручную esptool (см. главный README; `esptool` — внешний GPL‑2.0 инструмент). Прошиватель/агент проверяют SHA‑256, 3 сегмента, `app_desc` (project `alice_matter`, версия, chip_id=9), OTA-таблицу до открытия порта.
+- **OTA:** по USB (все версии 0.3.0+) или по Wi‑Fi (прошивка 0.7.0+; первый переход с 0.5.0–0.6.0 — только по USB); из агента 0.7.8 — автообновление из GitHub-фида.
+
+## Отладка
+
+- **USB-консоль** (после старта): `tools\venv\Scripts\python.exe scripts\serial_monitor.py COM<N> 115200` (без сброса, DTR/RTS не поднимаются); команды — `scripts\serial_send.py COM<N> "@A|HELLO"` / `"@A|GET"` / `"@A|PAIR"` / `"@A|TEST|WOL"`. Номер COM ищите по VID/PID (`303A:82A0` — донгл, `303A:1001` — ROM).
+- **UART0** (TX GPIO43, 115200) — ранние boot/panic-логи и полный вывод ESP_LOG; полезно при разборе ребутов (F2-класс). Для чтения нужен USB-UART адаптер.
+- **Ключевые логи:** `HELLO`, `STATE`, `MAIN_ENDPOINT`/`ACTION_ENDPOINT`/`MODE_SELECT_ENDPOINT`, `ACTION_SELECT`, `WAKE`, `EV|WAKE`, `PAIR_STATE`/`PAIR_OPEN`/`PAIR_CLOSE`/`PAIR_OPEN_REJECTED`, `RESET_*`, `OTA_RUNNING`/`OTA_PROGRESS`/`OTA_OK`/`OTA_VALIDATED`/`OTA_NET_*`, `FW_REPORT attrs=SoftwareVersion attempt=N err=0`, `NET_TOKEN_SET`/`NET_TOKEN_ERR`, `NET_CLIENT_CLOSED reason=…`, `USB_EVENT`.
+- **NVS:** namespace `alice_agent` — `wol_mac` (6 Б), `wol_enabled`, `hid_key` (0 SPACE/1 ESC/2 RCLICK/3 NONE), `hid_enabled`; `wifi_token` — 32 Б; Matter KVS (`esp_matter_kvs`/CHIP) — сопряжение. `RESET|PAIRING` стирает только Matter/KVS (настройки и токен остаются); `RESET|FULL` — также `alice_agent` и `wifi_token`; полный образ/`erase_flash` стирают всё.
+- Если плата в boot-loop после стирания — это нормально для пустой платы; прошейте через мастер/ROM.
+- Не запускайте `idf.py monitor` во время живого сопряжения/работы агента (он сбрасывает плату и занимает порт).
+
+## Структура
+
+| Файл | Назначение |
+|---|---|
+| `main/app_main.cpp` | Matter-эндпоинты (ep1, ep3, ep4–6), OnOff/Level/Keypad/Media-обработчики, состояние ПК (`pc`/`pending`/`sel`), WOL/HID, BOOT 5 с, `PAIR`/`RESET`, `SELECT`, `FW_REPORT`, LED-хуки, `HELLO`/`STATE`/`EV` |
+| `main/alice_net.c/.h` | Wi‑Fi: TCP 3232, UDP discovery, AUTH (nonce/HMAC‑SHA256), `PROVISION`/токен, USB-приоритет, keepalive/B1, передача `@A|`-строк |
+| `main/ota_update.c/.h` | OTA-сессия: слоты, `BEGIN/READY/DATA/ACK/END/OK/ABORT`, SHA‑256/размер/версия, rollback/валидация, приём по USB и AUTH‑TCP (`OTA_NET_*`) |
+| `main/usb_link.c/.h` | TinyUSB composite CDC+HID, дескрипторы, iSerial, приём/отправка протокола и логов, HID-импульс/remote wakeup |
+| `main/led_status.c/.h` | WS2812 (RMT, GPIO48): карта состояний, приоритеты OTA/BOOT/статус |
+| `CMakeLists.txt` | `PROJECT_VER`/`PROJECT_VER_NUMBER`, C++17, `-Os`, проект `alice_matter` |
+| `main/idf_component.yml`, `dependencies.lock` | фиксация esp-matter 1.5.1, esp_tinyusb, транзитивных компонентов |
+| `partitions.csv`, `sdkconfig.defaults`, `sdkconfig` | разделы Flash, исходные и текущие настройки |
+
+`managed_components/`, `build/`, `sdkconfig.old`, `*.log`, `*.bin`/`*.elf`/`*.map` — не коммитятся (см. `.gitignore` в корне).
+
+## Ограничения
+
+- 4 МБ Flash, два слота; app ~1,55 МБ; Secure Boot/шифрование Flash не включены; образы не подписаны (SHA‑256 — из фида/манифеста).
+- Matter-параметры тестовые (DIY, не CSA); BLE после сопряжения выключен; пересопряжение — только `RESET|PAIRING` (или BOOT 5 с/мастер).
+- OTA по Wi‑Fi — с 0.7.0+; HID — только USB; полный сброс — только USB; WOL из S5 — от BIOS/NIC.
+- `managed_components` не патчить; обновление esp-matter 1.5.1~1 не внедрено.
+- Не проверялось: multi-fabric, OTA через Matter, не‑Яндекс экосистемы, S5-WOL, TCP `PAIR|CLOSE`/`OPEN` на железе (USB — проверено); см. [docs/known-issues.md](../../docs/known-issues.md).
+
+## Лицензия
+
+Исходники прошивки — Apache License 2.0, Copyright 2026 Home Lab ([LICENSE](../../LICENSE)); сторонние компоненты (ESP-IDF, esp-matter/connectedhomeip, TinyUSB, mbedTLS, lwIP, nanopb и др.) — под своими лицензиями, см. [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md). `esptool` — внешний GPL‑2.0 инструмент, в прошивку/репозиторий не входит.

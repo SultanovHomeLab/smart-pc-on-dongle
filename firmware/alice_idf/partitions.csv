@@ -1,0 +1,10 @@
+# AlicePC, ESP32-S3 Super Mini, 4 MB Flash, OTA (2 слота).
+# NVS и phy_init — на прежних местах (pairing/Matter KVS и alice_agent NVS сохраняются);
+# otadata — в новом промежутке 0x1A000 (ранее неиспользуемом); ota_0 совпадает с прежним
+# factory 0x20000 (текущий app остаётся на месте); ota_1 — 0x200000. Остаток 0x3E0000-0x400000 свободен.
+# name,   type, subtype, offset,   size,     flags
+nvs,      data, nvs,     0x9000,   0x10000,
+phy_init, data, phy,     0x19000,  0x1000,
+otadata,  data, ota,     0x1A000,  0x2000,
+ota_0,    app,  ota_0,   0x20000,  0x1E0000,
+ota_1,    app,  ota_1,   0x200000, 0x1E0000,

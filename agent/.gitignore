@@ -1,0 +1,6 @@
+# Local build artifacts of the agent (published binaries, intermediate outputs)
+artifacts/
+**/bin/
+**/obj/
+.vs/
+*.user

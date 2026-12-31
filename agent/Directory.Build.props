@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <!-- Single source of version: agent/VERSION -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <!-- v0.5.0 (rebranding; finalized): manufacturer/brand is Home Lab; the program is Smart PC
+         (exe/service/paths). Internal namespaces/project names stay AlicePC.*. -->
+    <Company>Home Lab</Company>
+    <Product>Smart PC</Product>
+    <!-- v0.6.0 (nit N5 of 0.5.0): Windows FileDescription had no space ("SmartPC") while Product is "Smart PC". -->
+    <!-- The Windows version resource takes FileDescription from AssemblyTitle (a plain FileDescription property is
+         not read by the SDK), so both are set: Properties -> Details now shows "Smart PC". -->
+    <AssemblyTitle>Smart PC</AssemblyTitle>
+    <FileDescription>Smart PC</FileDescription>
+    <Copyright>Home Lab</Copyright>
+    <RepositoryUrl>https://github.com/SultanovHomeLab/smart-pc-on-dongle</RepositoryUrl>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

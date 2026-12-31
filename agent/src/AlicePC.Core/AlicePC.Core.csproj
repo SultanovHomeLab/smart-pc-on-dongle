@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>AlicePC</RootNamespace>
+    <AssemblyName>AlicePC.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Pipes.AccessControl" Version="5.0.0" />
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- v0.3.3 ("Flash a new board"): offline autonomy — the current full firmware image (0.7.5 for the
+       0.7.7 agent; 0.7.4/0.7.3/0.7.2/0.7.1/0.7.0/0.6.0/0.5.0/0.4.x before), its
+  manifest and the Matter pairing QR are embedded into AlicePC.Core (and therefore into SmartPC.exe),
+       so a new board can be provisioned without any network access. -->
+  <ItemGroup>
+    <!-- v0.5.0: firmware release files are smartpc-* (smartpc-manifest.json / smartpc-full-<ver>.bin).
+         v0.7.0: the embedded full image is the 0.7.0 release (releases\firmware-0.7.0, fwVersionNumber=70);
+         v0.7.1: the embedded full image is the 0.7.1 release (releases\firmware-0.7.1, fwVersionNumber=71);
+         v0.7.4: the embedded full image is the 0.7.2 release (releases\firmware-0.7.2, fwVersionNumber=72);
+         v0.7.5: the embedded full image is the 0.7.3 release (releases\firmware-0.7.3, fwVersionNumber=73);
+         v0.7.7: the embedded full image is the 0.7.5 release (releases\firmware-0.7.5, fwVersionNumber=75). -->
+    <EmbeddedResource Include="Assets\Firmware\smartpc-full-0.7.5.bin" LogicalName="AlicePC.Core.Assets.Firmware.smartpc-full-0.7.5.bin" />
+    <EmbeddedResource Include="Assets\Firmware\smartpc-manifest.json" LogicalName="AlicePC.Core.Assets.Firmware.smartpc-manifest.json" />
+    <EmbeddedResource Include="Assets\Firmware\pairing-qr.png" LogicalName="AlicePC.Core.Assets.Firmware.pairing-qr.png" />
+  </ItemGroup>
+
+</Project>

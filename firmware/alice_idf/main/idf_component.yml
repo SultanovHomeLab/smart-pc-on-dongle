@@ -1,0 +1,8 @@
+dependencies:
+  idf: ">=5.0.0"
+  # Официальный компонент Espressif: esp-matter + исходники connectedhomeip.
+  # Версия зафиксирована. Код компонента лежит в managed_components/espressif__esp_matter.
+  espressif/esp_matter: "1.5.1"
+  # Этап B: TinyUSB composite CDC ACM + HID (esp_tinyusb 2.4.0 / tinyusb 0.21.0~6).
+  # Свои дескрипторы VID 303A/PID 82A0 — см. main/usb_link.c (design).
+  espressif/esp_tinyusb: "^2.4.0"

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "product": "Smart PC On Dongle",
+  "version": "0.7.5",
+  "fwVersionNumber": 75,
+  "minVersion": "0.3.0",
+  "channel": "stable",
+  "releasedAt": "2026-12-31T09:18:04Z",
+  "notes": "Исправлено: перезагрузка донгла при первом добавлении в Яндекс — стек задачи Wi-Fi при остановке/логировании и потокобезопасность лог-хука.",
+  "size": 1678432,
+  "sha256": "a48ca16f2cde259344115766547067ee062c0a6ff54cba9c7b618108020076d6",
+  "full_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/firmware-0.7.5/smartpc-full-0.7.5.bin",
+  "app_size": 1547360,
+  "app_sha256": "d2826576c5312f9d3110299e970f04cb9a96624ebb57377c48df7d720a1aec52",
+  "app_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/firmware-0.7.5/smartpc-0.7.5.bin",
+  "segments": [
+    {
+      "name": "bootloader",
+      "offset": 0,
+      "size": 20912,
+      "sha256": "38a0833aff8327029349bb2f1841593b6ad058464f5c132eb1beffb5d7fbd556"
+    },
+    {
+      "name": "partition_table",
+      "offset": 32768,
+      "size": 3072,
+      "sha256": "4e68a9bf99dad74ebf4393312d79e328ae02d61a5a91786108228f1f5e3390cd"
+    },
+    {
+      "name": "app",
+      "offset": 131072,
+      "size": 1547360,
+      "sha256": "d2826576c5312f9d3110299e970f04cb9a96624ebb57377c48df7d720a1aec52"
+    }
+  ],
+  "ota": {
+    "chunk": 128,
+    "proto": 2,
+    "capability": "ota=1",
+    "firstOtaVersion": "0.3.0",
+    "window": 8
+  },
+  "write": {
+    "mode": "segments",
+    "preserve": [
+      "nvs",
+      "phy_init",
+      "otadata"
+    ],
+    "full_range_flash_wipes_nvs": true
+  },
+  "flash": {
+    "size": 4194304,
+    "mode": "dio",
+    "freq": "80m"
+  },
+  "nvs": {
+    "included": false,
+    "offset": 36864,
+    "size": 65536
+  },
+  "phy_init": {
+    "included": false,
+    "offset": 102400,
+    "size": 4096
+  },
+  "otadata": {
+    "included": false,
+    "offset": 106496,
+    "size": 8192
+  }
+}

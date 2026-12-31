@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Документация и FAQ / Documentation and FAQ (RU+EN)"
+    url: "https://github.com/SultanovHomeLab/smart-pc-on-dongle#readme"
+    about: "README (RU/EN): что купить, прошивка платы, настройка ПК, сопряжение, обновления, совместимость, известные проблемы / README (RU/EN): what to buy, board flashing, PC setup, pairing, updates, compatibility, known issues."

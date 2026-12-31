@@ -1,0 +1,44 @@
+# Локальные артефакты сборки (в репозиторий не входят; releases/ — входят)
+/output/
+/build/
+/tools/
+/agent/artifacts/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Прошивка: генерируется Component Manager / сборкой
+/firmware/alice_idf/build/
+/firmware/alice_idf/managed_components/
+/firmware/alice_idf/sdkconfig.old
+/firmware/alice_idf/sdkconfig.ci
+/firmware/alice_idf/*.log
+/firmware/alice_idf/main/*.log
+/firmware/alice_idf/main/*.bin
+/firmware/alice_idf/main/*.elf
+/firmware/alice_idf/main/*.map
+
+# Логи/временные файлы
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# Служебные каталоги подготовки публикации (не коммитятся)
+/_work/
+
+# ОС/редакторы
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Локальные конфиги/секреты (в репозитории их нет)
+/config.json
+/config.local.json
+*.token
+.env
+.env.*

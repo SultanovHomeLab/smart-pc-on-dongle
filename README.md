@@ -1,6 +1,6 @@
 # Home Lab / Smart PC On Dongle
 
-[![Agent 0.7.10](https://img.shields.io/badge/agent-0.7.11-blue.svg)](releases/agent-0.7.11/)
+[![Agent 0.7.11](https://img.shields.io/badge/agent-0.7.11-blue.svg)](releases/agent-0.7.11/)
 [![Firmware 0.7.5](https://img.shields.io/badge/firmware-0.7.5-blue.svg)](releases/firmware-0.7.5/)
 [![License Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 [![Platform Windows + ESP32-S3](https://img.shields.io/badge/platform-Windows%20%7C%20ESP32--S3-lightgrey.svg)](#что-купить)
@@ -18,6 +18,8 @@
 > Проект **неофициальный и любительский (DIY)**: тестовые VID/PID/DAC, без сертификации CSA, без подписи образов; Wi‑Fi-управление — HMAC без TLS; модель доверия S1. Прочитайте [«Ограничения и безопасность»](#ограничения-и-безопасность) перед покупкой железа.
 
 > **Зеркало:** [SourceCraft](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle) (релиз [`v0.7.11`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.11)). GitHub — витрина и зеркало исходников/фидов: фиды `updates/*.json` лежат на GitHub, а ссылки на Setup и образы прошивки в них ведут на **RAW SourceCraft** (`raw.sourcecraft.tech`).
+
+> **Сколько стоит:** один раз купить плату ESP32‑S3 Super Mini (≈300–400 ₽ за штуку) — и всё. Агент, прошивка, обновления и само управление **бесплатны** (Apache‑2.0): подписки, платного аккаунта и облачных платежей проекта нет.
 
 ## Что это и зачем
 
@@ -37,7 +39,7 @@
 - **Проверено с «Яндекс Умный дом» + Алиса.** Разрабатывалось на **Станции Мини 3 Про**; в этой экосистеме работа подтверждена автором (прошивка **0.7.5**, версия в Яндексе **75**).
 - **Другие экосистемы ещё не проверялись, но должны работать в любом Matter‑контроллере** — Home Assistant, Apple Home, Google Home, SmartThings, Aqara Home, VK Умный дом и др. **Приглашаем проверить и поделиться результатом** (см. [«Совместимость»](#совместимость)). Честная оговорка: проект DIY/неофициальный, без сертификации CSA; некоторые экосистемы могут требовать сертифицированные устройства — «100% везде работает» не обещаем.
 - **Не нужно разбирать компьютер.** Донгл вставляется как **USB‑свисток** в свободный USB‑порт ПК; либо в **отдельный блок питания/зарядку** — тогда работает Wi‑Fi‑режим без USB‑данных (WOL, выбор режима, выключение и OTA по Wi‑Fi; HID и полный сброс — только по USB).
-- **Очень дешёвая плата.** ESP32‑S3 Super Mini (4 МБ) — **примерно 300–400 ₽ на AliExpress на момент написания** (ориентир; цена зависит от продавца и курса); **на Ozon — быстрая доставка, часто уже на следующий день** (зависит от региона и продавца). Паять ничего не нужно: прошивка идёт через USB‑C.
+- **Очень дешёвая плата — и никаких регулярных расходов.** ESP32‑S3 Super Mini (4 МБ) — **примерно 300–400 ₽ за плату на AliExpress на момент написания** (ориентир; цена зависит от продавца и курса); **на Ozon — быстрая доставка, часто уже на следующий день** (зависит от региона и продавца). Это **разовая покупка железа**: платного аккаунта, подписки, серверов и других платежей за использование нет — агент, прошивка и обновления бесплатны (Apache‑2.0), связь работает локально по Wi‑Fi. Паять ничего не нужно: прошивка идёт через USB‑C.
 - **5 минут от покупки до работы.** В агенте встроены полный образ прошивки и QR сопряжения: «Прошить или восстановить плату…» → в мастере «Новая плата (только что из коробки)» → добавить в умный дом → готово (пошагово со скриншотами — [ниже](#1-прошить-новую-плату-за-5-минут--по-шагам-со-скриншотами)).
 - **Автообновления.** Агент и прошивка проверяются по фидам репозитория GitHub; Setup и образы скачиваются с зеркала SourceCraft RAW; установка — только по кнопке и после подтверждения, не втихую.
 - **Открытый исходный код Apache‑2.0**, без подписки и без собственных облачных аккаунтов проекта.
@@ -160,6 +162,8 @@
 3. **ПК с Windows 10/11 x64** (проверено на Windows 11; Windows 10 не проверялась) с поддержкой Wake-on-LAN и гибернации.
 4. **«Дом с Алисой»** и совместимая колонка/станция (разрабатывалось на Станции Мини 3 Про; нужна поддержка Matter over Wi‑Fi).
 5. По желанию: корпус/наклейка с QR, распечатанная карточка сопряжения.
+
+**Расходы на этом заканчиваются:** платного аккаунта, подписки и других платежей у проекта нет — софт и обновления бесплатны (Apache‑2.0).
 
 Паять ничего не нужно: прошивка заливается в плату через USB‑C.
 
@@ -553,6 +557,8 @@ Current versions: **agent 0.7.11 + firmware 0.7.5** (Yandex shows the firmware v
 
 > **Mirror:** [SourceCraft](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle) (release [`v0.7.11`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.11)). GitHub is the showcase and mirror of the sources/feeds: the `updates/*.json` feeds live on GitHub, while the Setup and firmware image links inside them point to **SourceCraft RAW** (`raw.sourcecraft.tech`).
 
+> **What it costs:** a one‑time purchase of the ESP32‑S3 Super Mini board (≈300–400 RUB per board) — that's all. The agent, firmware, updates and the control itself are **free** (Apache‑2.0): there is no subscription, paid account or cloud fee from the project.
+
 ### What it is & why
 
 **Smart PC On Dongle** is a tiny **ESP32‑S3 Super Mini** board (4 MB Flash) with **Matter over Wi‑Fi** firmware plus the **Smart PC** Windows agent. Plug the dongle into a USB port of your PC (like a USB stick) or into a charger, and a “smart device” with three switches appears in your smart-home app:
@@ -571,7 +577,7 @@ Current versions: **agent 0.7.11 + firmware 0.7.5** (Yandex shows the firmware v
 - **Verified with Yandex Smart Home + Alice.** Developed on **Station Mini 3 Pro**; confirmed working by the author in this ecosystem (firmware **0.7.5**, Yandex version **75**).
 - **Other ecosystems have not been tested yet, but should work with any Matter controller** — Home Assistant, Apple Home, Google Home, SmartThings, Aqara Home, VK Smart Home, etc. **We invite you to test and report back** (see [Compatibility](#compatibility)). Honest caveat: this is a DIY, unofficial project without CSA certification; some ecosystems may require certified devices — we do not promise “works everywhere 100%”.
 - **No need to open the PC.** The dongle plugs in as a **USB stick** into a free USB port; or into a **separate charger/power supply** — then the Wi‑Fi mode works without USB data (WOL, mode selection, shutdown and OTA over Wi‑Fi; HID and full reset are USB‑only).
-- **Very cheap board.** ESP32‑S3 Super Mini (4 MB) — **about 300–400 RUB on AliExpress at the time of writing** (an estimate; price depends on the seller and exchange rate); **also available on Ozon with fast delivery (often next‑day, depending on region and seller)**. No soldering: flashing goes over USB‑C.
+- **A very cheap board — and no recurring costs.** ESP32‑S3 Super Mini (4 MB) — **about 300–400 RUB per board on AliExpress at the time of writing** (an estimate; price depends on the seller and exchange rate); **also available on Ozon with fast delivery (often next‑day, depending on region and seller)**. This is a **one‑time hardware purchase**: there is no paid account, subscription, server or any other fee for using it — the agent, firmware and updates are free (Apache‑2.0), and the link works locally over Wi‑Fi. No soldering: flashing goes over USB‑C.
 - **About 5 minutes from purchase to use.** The agent embeds the full firmware image and the pairing QR: “Flash a new board” → add to the smart home → done (step by step with screenshots [below](#flash-a-new-board-in-5-minutes--with-screenshots)).
 - **Auto-updates.** Agent and firmware are checked against the GitHub repository feeds; the Setup and images are downloaded from the SourceCraft RAW mirror; installation happens only by button and confirmation, never silently.
 - **Open source under Apache‑2.0**, no subscription and no project cloud accounts.
@@ -619,6 +625,8 @@ We do not promise any “ranking boost”: stars, discussions and reports simply
 - A Windows 10/11 x64 PC (tested on Windows 11; Windows 10 not verified) with Wake-on-LAN and hibernation.
 - The Yandex Home app and a Matter-over-Wi‑Fi station/speaker (developed on Station Mini 3 Pro).
 - Optional: a printed copy of [`pairing-label.png`](pairing-label.png).
+
+**That is the whole cost:** there is no paid account, subscription or any other fee from the project — the software and updates are free (Apache‑2.0).
 
 ### Quick start
 

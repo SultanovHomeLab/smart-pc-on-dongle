@@ -9,10 +9,10 @@
   "notes": "Исправлено: перезагрузка донгла при первом добавлении в Яндекс — стек задачи Wi-Fi при остановке/логировании и потокобезопасность лог-хука.",
   "size": 1678432,
   "sha256": "a48ca16f2cde259344115766547067ee062c0a6ff54cba9c7b618108020076d6",
-  "full_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/firmware-0.7.5/smartpc-full-0.7.5.bin",
+  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/firmware-0.7.5/smartpc-full-0.7.5.bin",
   "app_size": 1547360,
   "app_sha256": "d2826576c5312f9d3110299e970f04cb9a96624ebb57377c48df7d720a1aec52",
-  "app_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/firmware-0.7.5/smartpc-0.7.5.bin",
+  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/firmware-0.7.5/smartpc-0.7.5.bin",
   "segments": [
     {
       "name": "bootloader",

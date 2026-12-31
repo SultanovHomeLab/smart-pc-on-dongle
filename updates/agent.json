@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "version": "0.7.8",
   "releasedAt": "2026-12-31T09:45:46Z",
-  "notes": "Автообновление агента и прошивки из GitHub; вкладка «Обновление» без строки источника, кнопки «Обзор…» и поля-лога; встроенная прошивка 0.7.5 (исправление F2); исправления по ревью 0.7.7: сообщения об исходах проверки, автопроверка при открытии вкладки, строгая проверка SHA-256.",
-  "setup_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.8/SmartPC-Setup-0.7.8.exe",
+  "notes": "Автообновление агента и прошивки (SourceCraft; GitHub — зеркало); вкладка «Обновление» без строки источника, кнопки «Обзор…» и поля-лога; встроенная прошивка 0.7.5 (исправление F2); исправления по ревью 0.7.7: сообщения об исходах проверки, автопроверка при открытии вкладки, строгая проверка SHA-256.",
+  "setup_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/agent-0.7.8/SmartPC-Setup-0.7.8.exe",
   "setup_size": 62830959,
   "setup_sha256": "68bc633417c68b834920e94ea704c0c9540daa5fd1fb1816cd448d0920cf3a32",
-  "exe_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.8/SmartPC.exe",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/agent-0.7.8/SmartPC.exe",
   "exe_size": 67539467,
   "exe_sha256": "b1552d002aab7f30efd729885df9cec6e0c567079c4934d0f0d335b82bc6a54e"
 }

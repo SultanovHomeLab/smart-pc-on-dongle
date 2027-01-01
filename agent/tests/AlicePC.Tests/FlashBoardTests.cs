@@ -10,8 +10,8 @@ namespace AlicePC.Tests;
 
 /// <summary>
 /// v0.3.3/v0.3.4 ("Flash a new board"): agent-level tests of the native flasher integration — embedded
-/// image (0.7.5; 0.7.2/0.7.1/0.6.0 before) and QR, port selection policy (ROM 303A:1001 vs active dongle 303A:82A0), mock-EMU
-/// end-to-end provisioning (new board → HELLO 0.7.5 + pairing; recovery preserves NVS), service-HELLO port binding
+/// image (0.7.6; 0.7.2/0.7.1/0.6.0 before) and QR, port selection policy (ROM 303A:1001 vs active dongle 303A:82A0), mock-EMU
+/// end-to-end provisioning (new board → HELLO 0.7.6 + pairing; recovery preserves NVS), service-HELLO port binding
 /// (review 0.3.3 m1), errors, cancel + retry. No real COM port is opened; the 65 transferred flasher tests cover
 /// SLIP/protocol/image validation in depth.
 /// </summary>
@@ -89,35 +89,39 @@ public class FlashBoardTests
     // ------------------------------------------------------------------ embedded resources
 
     [Fact]
-    public void EmbeddedFirmware_IsTheReal075Release_WithManifestQrAndPairingConstants()
+    public void EmbeddedFirmware_IsTheReal076Release_WithManifestQrAndPairingConstants()
     {
-        Assert.Equal("0.7.5", EmbeddedFirmware.BuiltInVersion);
-        Assert.Equal("smartpc-full-0.7.5.bin", EmbeddedFirmware.BuiltInFullFileName);
-        // v0.7.7: the embedded image is the 0.7.5 release (SHA-256 == manifest.sha256 == releases/firmware-0.7.5).
-        Assert.Equal("a48ca16f2cde259344115766547067ee062c0a6ff54cba9c7b618108020076d6", EmbeddedFirmware.BuiltInFullSha256);
-        Assert.Equal(1678432, EmbeddedFirmware.FullImageBytes.LongLength);
-        Assert.Contains("\"version\": \"0.7.5\"", EmbeddedFirmware.ManifestJson);
-        Assert.Contains("\"fwVersionNumber\": 75", EmbeddedFirmware.ManifestJson);
-        Assert.Contains("\"sha256\": \"a48ca16f2cde259344115766547067ee062c0a6ff54cba9c7b618108020076d6\"", EmbeddedFirmware.ManifestJson);
-        // v0.7.7: the 0.7.5 release notes (F2: the dongle reboot on the first add to Yandex — the Wi-Fi task
-        // stack and the log hook).
-        Assert.Contains("перезагрузка донгла при первом добавлении в Яндекс — стек задачи Wi-Fi при остановке/логировании и потокобезопасность лог-хука", EmbeddedFirmware.ManifestJson);
+        Assert.Equal("0.7.6", EmbeddedFirmware.BuiltInVersion);
+        Assert.Equal("smartpc-full-0.7.6.bin", EmbeddedFirmware.BuiltInFullFileName);
+        // v0.7.13: the embedded image is the 0.7.6 release (SHA-256 == manifest.sha256 == releases/firmware-0.7.6).
+        Assert.Equal("85fa64d14f5c8a94984662eca21612b97a068afe361bc445ece84f9f199d4262", EmbeddedFirmware.BuiltInFullSha256);
+        Assert.Equal(1678112, EmbeddedFirmware.FullImageBytes.LongLength);
+        Assert.Contains("\"version\": \"0.7.6\"", EmbeddedFirmware.ManifestJson);
+        Assert.Contains("\"fwVersionNumber\": 76", EmbeddedFirmware.ManifestJson);
+        Assert.Contains("\"sha256\": \"85fa64d14f5c8a94984662eca21612b97a068afe361bc445ece84f9f199d4262\"", EmbeddedFirmware.ManifestJson);
+        // v0.7.13: the 0.7.6 release notes — the Matter test options are disabled (test setup params,
+        // Test Event Trigger with its default key, the test serial number); pairing, QR and the PC functions are unchanged.
+        Assert.Contains("Тестовые опции Matter отключены: test setup params, Test Event Trigger с ключом по умолчанию и тестовый серийный номер. Сопряжение, QR и функции ПК не менялись.", EmbeddedFirmware.ManifestJson);
         // v0.5.0: unique Smart PC On Dongle pairing parameters (discriminator 1443 / passcode 59371482).
         Assert.Equal("MT:-24J0S0.038Y617P910", EmbeddedFirmware.PairingPayload);
         Assert.Equal("12863436235", EmbeddedFirmware.PairingCode);
         Assert.Equal(15, EmbeddedFirmware.PairingWindowMinutes);
 
         var image = EmbeddedFirmware.LoadImage();
-        Assert.Equal("0.7.5", image.Version);
+        Assert.Equal("0.7.6", image.Version);
         Assert.Equal(3, image.Segments.Count);
-        Assert.Equal(1678432, image.MergedBytes.LongLength);
+        Assert.Equal(1678112, image.MergedBytes.LongLength);
         Assert.Equal(("bootloader", 0, 20912), (image.Segments[0].Name, image.Segments[0].Offset, image.Segments[0].Data.Length));
         Assert.Equal(("partition_table", 0x8000, 3072), (image.Segments[1].Name, image.Segments[1].Offset, image.Segments[1].Data.Length));
-        Assert.Equal(("app", 0x20000, 1547360), (image.Segments[2].Name, image.Segments[2].Offset, image.Segments[2].Data.Length));
-        Assert.Equal("d2826576c5312f9d3110299e970f04cb9a96624ebb57377c48df7d720a1aec52", image.Segments[2].Sha256);
-        // The built-in manifest and image are the 0.7.5 release: full SHA == manifest.sha256, app SHA == app_sha256.
+        Assert.Equal(("app", 0x20000, 1547040), (image.Segments[2].Name, image.Segments[2].Offset, image.Segments[2].Data.Length));
+        Assert.Equal("b1d2e6c0bb6ed0a92977166bc045e0d995cc6d3ddd303f1028e4c484f7a6a746", image.Segments[2].Sha256);
+        // The built-in manifest and image are the 0.7.6 release: full SHA == manifest.sha256, app SHA == app_sha256.
         Assert.Equal(EmbeddedFirmware.BuiltInFullSha256, image.Manifest.Sha256);
         Assert.Equal(image.Segments[2].Sha256, image.Manifest.AppSha256);
+        // v0.7.13: the built-in manifest is the 0.7.6 release — app size/SHA, full size/SHA, 0.7.6/76.
+        Assert.Contains("\"app_size\": 1547040", EmbeddedFirmware.ManifestJson);
+        Assert.Contains("\"app_sha256\": \"b1d2e6c0bb6ed0a92977166bc045e0d995cc6d3ddd303f1028e4c484f7a6a746\"", EmbeddedFirmware.ManifestJson);
+        Assert.Contains("\"size\": 1678112", EmbeddedFirmware.ManifestJson);
 
         var qr = EmbeddedFirmware.PairingQrPng;
         Assert.True(qr.Length > 100);
@@ -129,13 +133,13 @@ public class FlashBoardTests
     {
         using var dir = new TempDir();
         var image = FlashImageLoader.LoadBuiltIn();
-        Assert.Equal("0.7.5", image.Version);
+        Assert.Equal("0.7.6", image.Version);
 
         // Picked full .bin with no manifest next to it: validated against the embedded manifest.
-        var fullPath = Path.Combine(dir.Path, "smartpc-full-0.7.5.bin");
+        var fullPath = Path.Combine(dir.Path, "smartpc-full-0.7.6.bin");
         File.WriteAllBytes(fullPath, EmbeddedFirmware.FullImageBytes);
         var fromFile = FlashImageLoader.LoadFromFile(fullPath);
-        Assert.Equal("0.7.5", fromFile.Version);
+        Assert.Equal("0.7.6", fromFile.Version);
 
         // A flipped byte is rejected before any port is opened.
         var bad = EmbeddedFirmware.FullImageBytes;
@@ -149,11 +153,11 @@ public class FlashBoardTests
         var releaseDir = Path.Combine(dir.Path, "release");
         Directory.CreateDirectory(releaseDir);
         File.WriteAllText(Path.Combine(releaseDir, "smartpc-manifest.json"), EmbeddedFirmware.ManifestJson);
-        File.WriteAllBytes(Path.Combine(releaseDir, "smartpc-full-0.7.5.bin"), EmbeddedFirmware.FullImageBytes);
+        File.WriteAllBytes(Path.Combine(releaseDir, "smartpc-full-0.7.6.bin"), EmbeddedFirmware.FullImageBytes);
         var fromSource = await FlashImageLoader.LoadFromSourceAsync(releaseDir, "0.3.4-test");
-        Assert.Equal("0.7.5", fromSource.Version);
+        Assert.Equal("0.7.6", fromSource.Version);
         var fromManifestPath = await FlashImageLoader.LoadFromSourceAsync(Path.Combine(releaseDir, "smartpc-manifest.json"), "0.3.4-test");
-        Assert.Equal("0.7.5", fromManifestPath.Version);
+        Assert.Equal("0.7.6", fromManifestPath.Version);
 
         // Plain http URL is refused before any network request; empty/missing sources are invalid.
         var httpEx = await Assert.ThrowsAsync<FlasherException>(() => FlashImageLoader.LoadFromSourceAsync("http://example.org/smartpc-manifest.json", "0.3.4-test"));
@@ -218,21 +222,21 @@ public class FlashBoardTests
         Assert.True(result.Ok, $"{result.ErrorCode} {result.Detail}");
         Assert.False(result.Cancelled);
         Assert.Equal(FlashMode.NewBoard, result.Mode);
-        Assert.Equal("0.7.5", result.Version);
+        Assert.Equal("0.7.6", result.Version);
         Assert.NotNull(result.Chip);
         Assert.Equal("ESP32-S3", result.Chip!.ChipName);
         Assert.Equal(9u, result.Chip.ChipId);
         Assert.Equal("02:AA:BB:CC:DD:EE", result.Chip.Mac);
         Assert.Equal("COM15", result.Chip.Port);
         Assert.NotNull(result.Flash);
-        // BytesWritten is the sum of the three programmed segment lengths (20 912 + 3 072 + 1 546 128 =
-        // 1 570 112), not the merged-file size (1 677 200): the gaps (incl. NVS/phy_init/otadata) are never written.
+        // BytesWritten is the sum of the three programmed segment lengths (20 912 + 3 072 + 1 547 040 =
+        // 1 571 024), not the merged-file size (1 678 112): the gaps (incl. NVS/phy_init/otadata) are never written.
         Assert.Equal(image.Segments.Sum(s => (long)s.Data.Length), result.Flash!.BytesWritten);
-        Assert.Equal(1_571_344, result.Flash.BytesWritten);
+        Assert.Equal(1_571_024, result.Flash.BytesWritten);
         Assert.Equal(new[] { "bootloader", "partition_table", "app" }, result.Flash.SegmentsWritten.ToArray());
         Assert.True(result.Flash.Duration > TimeSpan.Zero);
         Assert.NotNull(result.Hello);
-        Assert.Equal("0.7.5", result.Hello!.Firmware);
+        Assert.Equal("0.7.6", result.Hello!.Firmware);
         Assert.True(result.Hello.Ota);
         Assert.Equal("COM16", result.DonglePort);
 
@@ -278,9 +282,9 @@ public class FlashBoardTests
 
         Assert.True(result.Ok, $"{result.ErrorCode} {result.Detail}");
         Assert.Equal(FlashMode.Recovery, result.Mode);
-        Assert.Equal("0.7.5", result.Version);
+        Assert.Equal("0.7.6", result.Version);
         Assert.Equal("COM16", result.DonglePort);
-        Assert.True(result.Hello is { Firmware: "0.7.5", Ota: true });
+        Assert.True(result.Hello is { Firmware: "0.7.6", Ota: true });
         AssertSegmentsWritten(env, image);
         AssertProtectedUntouched(env, expectedNvs: 0xA5, expectedPhy: 0x5A, expectedOtaData: 0xCC);
         AssertNoEraseOverlapsProtected(env);
@@ -403,7 +407,7 @@ public class FlashBoardTests
         Func<CancellationToken, Task<FwHelloResult?>> serviceProbe = _ =>
         {
             calls++;
-            return Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.5", true, "COM16", FromService: true));
+            return Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.6", true, "COM16", FromService: true));
         };
 
         var result = await Service(env2, serviceProbe: serviceProbe).RunAsync(FlashMode.NewBoard, EmbeddedFirmware.LoadImage(), "COM15");
@@ -421,7 +425,7 @@ public class FlashBoardTests
         Assert.True(result3.Ok, $"{result3.ErrorCode} {result3.Detail}");
         Assert.Equal(1, calls);
         Assert.True(result3.Hello!.FromService);
-        Assert.Equal("0.7.5", result3.Hello.Firmware);
+        Assert.Equal("0.7.6", result3.Hello.Firmware);
     }
 
     // ------------------------------------------------------------------ service-HELLO port binding (review 0.3.3 m1)
@@ -437,7 +441,7 @@ public class FlashBoardTests
         var wrapped = new NullDirectHelloEnvironment(env);
         var log = new List<string>();
         Func<CancellationToken, Task<FwHelloResult?>> serviceProbe = _ =>
-            Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.5", true, "COM16", FromService: true));
+            Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.6", true, "COM16", FromService: true));
 
         var result = await ServiceWith(env, wrapped, serviceProbe, log.Add).RunAsync(FlashMode.NewBoard, EmbeddedFirmware.LoadImage(), "COM15");
 
@@ -463,7 +467,7 @@ public class FlashBoardTests
         var env = NewEnv(MockFlashEnvironment.RomPort("COM15"), MockFlashEnvironment.DonglePort("COM16"));
         var wrapped = new NullDirectHelloEnvironment(env);
         Func<CancellationToken, Task<FwHelloResult?>> serviceProbe = _ =>
-            Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.5", true, "COM17", FromService: true));
+            Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.6", true, "COM17", FromService: true));
 
         var result = await ServiceWith(env, wrapped, serviceProbe).RunAsync(FlashMode.NewBoard, EmbeddedFirmware.LoadImage(), "COM15");
 
@@ -471,7 +475,7 @@ public class FlashBoardTests
         Assert.Equal("COM17", result.DonglePort);
         Assert.Equal("COM17", result.Hello!.Port);
         Assert.True(result.Hello.FromService);
-        Assert.Equal("0.7.5", result.Hello.Firmware);
+        Assert.Equal("0.7.6", result.Hello.Firmware);
     }
 
     [Fact]
@@ -483,7 +487,7 @@ public class FlashBoardTests
         var env = RomOnly();
         var wrapped = new NullDirectHelloEnvironment(env);
         Func<CancellationToken, Task<FwHelloResult?>> serviceProbe = _ =>
-            Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.5", true, null, FromService: true));
+            Task.FromResult<FwHelloResult?>(new FwHelloResult("0.7.6", true, null, FromService: true));
 
         var result = await ServiceWith(env, wrapped, serviceProbe).RunAsync(FlashMode.NewBoard, EmbeddedFirmware.LoadImage(), "COM15");
 
@@ -491,7 +495,7 @@ public class FlashBoardTests
         Assert.Equal("COM16", result.DonglePort);
         Assert.Null(result.Hello!.Port);
         Assert.True(result.Hello.FromService);
-        Assert.Equal("0.7.5", result.Hello.Firmware);
+        Assert.Equal("0.7.6", result.Hello.Firmware);
     }
 
     private static FlashBoardService ServiceWith(MockFlashEnvironment inner, IFlashEnvironment env, Func<CancellationToken, Task<FwHelloResult?>>? serviceProbe = null, Action<string>? log = null) =>
@@ -544,7 +548,7 @@ public class FlashBoardTests
         // Retry with the same environment: flashing is idempotent and starts from scratch.
         var retry = await service.RunAsync(FlashMode.NewBoard, image, "COM15");
         Assert.True(retry.Ok, $"{retry.ErrorCode} {retry.Detail}");
-        Assert.Equal("0.7.5", retry.Hello!.Firmware);
+        Assert.Equal("0.7.6", retry.Hello!.Firmware);
         AssertSegmentsWritten(env, image);
         AssertProtectedUntouched(env);
         Assert.Equal(1, env.Rom.ResetPulses);

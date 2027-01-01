@@ -1,6 +1,6 @@
 # Прошивка донгла Smart PC On Dongle (ESP32‑S3, ESP-IDF + esp-matter)
 
-Версия: **0.7.5** (версия для Яндекса — число **75**). Каталог `alice_idf` — историческое имя проекта (ранее AlicePC); прошивка собирается как проект `alice_matter`.
+Версия: **0.7.6** (версия для Яндекса — число **76**). Каталог `alice_idf` — историческое имя проекта (ранее AlicePC); прошивка собирается как проект `alice_matter`.
 Общее описание продукта — [главный README](../../README.md); протокол — [docs/protocol.md](../../docs/protocol.md); архитектура — [docs/architecture.md](../../docs/architecture.md); ADR — [ADR-0003](../../docs/adr/ADR-0003-idf-esp-matter.md), [ADR-0004](../../docs/adr/ADR-0004-usb-hid-wol-agent.md); ограничения — [docs/known-issues.md](../../docs/known-issues.md).
 
 ## Железо
@@ -18,9 +18,10 @@
 - **Wi‑Fi-резерв:** TCP-сервер 3232 (один клиент), UDP discovery 3232, AUTH HMAC‑SHA256 (`HomeLab-AUTH-v1`; токен 32 Б в NVS `alice_agent/wifi_token`, `PROVISION` только по USB), rate-limit 5/60 с, keepalive; USB-приоритет (`usb_priority`); B1 — быстрый reconnect (idle 30 с, вытеснение устаревшего клиента ≥20 с).
 - **Управление сопряжением:** `@A|PAIR` (GET/OPEN/CLOSE), `@A|RESET|PAIRING`, `@A|RESET|FULL` (только USB); `OPEN`/`CLOSE` — в CHIP-задаче (0.7.3+); на сопряжённом `PAIR|OPEN` → `ERR|cmd=PAIR|reason=commissioned` (0.7.2+); после `RESET`/BOOT 5 с/прошивки «как новая» — авто-окно 15 мин с BLE-рекламой; BOOT 5 с — аварийный сброс; BOOT+RESET — загрузчик.
 - **OTA:** два слота (`ota_0` 0x20000, `ota_1` 0x200000, по 1,875 МБ), rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`), валидация через 15 с; приём по USB CDC (0.3.0+) и по AUTH‑TCP/Wi‑Fi (0.7.0+); кадры `@A|OTA|BEGIN/READY/DATA/ACK/END/OK/ABORT`, ошибки `@A|OTA|ERR|code=…`; same-version образ допускается; при обрыве TCP/USB — быстрый abort, слот не активируется.
-- **Версия:** `PROJECT_VER`/`PROJECT_VER_NUMBER` в `CMakeLists.txt` (0.7.5/75; формула major*100+minor*10+patch, minor/patch ≤ 9). `FW_REPORT` (0.7.4+) периодически сообщает `BasicInformation.SoftwareVersion` подписанному контроллеру; карточку Яндекса надёжно обновляет пересопряжение.
+- **Версия:** `PROJECT_VER`/`PROJECT_VER_NUMBER` в `CMakeLists.txt` (0.7.6/76; формула major*100+minor*10+patch, minor/patch ≤ 9). `FW_REPORT` (0.7.4+) периодически сообщает `BasicInformation.SoftwareVersion` подписанному контроллеру; карточку Яндекса надёжно обновляет пересопряжение.
 - **LED:** WS2812 GPIO48; boot белый → синее мигание (не сопряжено) / жёлтое (нет IP) / синий (ПК выкл) / зелёный (ПК вкл) / голубое мигание (пробуждение); BOOT hold — жёлто-красное, factory reset — красно-белое; OTA — цикл жёлтый→голубой→пурпурный, ошибка — 3 красные вспышки, OK — зелёная, валидация — бело-зелёная; wake — белая вспышка.
-- **0.7.5 (F2):** устранён ребут донгла после первого Wi‑Fi join при добавлении в «Дом с Алисой» (см. [CHANGELOG](../../CHANGELOG.md), [known-issues](../../docs/known-issues.md)).
+- **0.7.6 (гигиена/defense‑in‑depth):** отключены тестовые опции Matter — `CONFIG_ENABLE_TEST_SETUP_PARAMS`, `CONFIG_TEST_EVENT_TRIGGER_ENABLED`, `CONFIG_USE_TEST_SERIAL_NUMBER=""`; тестовые setup‑параметры, Test Event Trigger с dummy‑ключом и тестовый серийный номер больше не доступны. Сопряжение, QR (`MT:-24J0S0.038Y617P910` / `12863436235`), протокол и функции ПК не менялись. Bootloader `38A0833A…` и таблица разделов `4E68A9BF…` — как в 0.7.5. **На плате 0.7.6 ещё не проверялась** (автообновление 0.7.5→0.7.6 впереди); release selftest 12/12, `wifi_net_selftest` 385/0, ревью ПРИНЯТЬ 0.7.6 (0/0/0, Nit 3).
+- **0.7.5 (F2, история):** устранён ребут донгла после первого Wi‑Fi join при добавлении в «Дом с Алисой» (см. [CHANGELOG](../../CHANGELOG.md), [known-issues](../../docs/known-issues.md)).
 
 ## Разделы Flash (`partitions.csv`)
 
@@ -44,9 +45,9 @@ idf.py -C firmware\alice_idf build          # app-only ~1–2 мин; смена
 ```
 
 - `sdkconfig.defaults` — исходные настройки; `sdkconfig` в репозитории — текущая конфигурация сборки (4 МБ, `ota_0/ota_1`, rollback, `CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=8`, `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING=y`, USB Serial/JTAG выключен как консоль, TinyUSB CDC+HID, Wi‑Fi softAP выключен; секретов/SSID нет). После изменения `sdkconfig.defaults` удалите/пересоздайте `sdkconfig` (или `idf.py reconfigure`).
-- **Релиз:** `python scripts/build_firmware_full.py --version 0.7.5 --fw-number 75 --out-dir output/release/0.7.5` → `smartpc-0.7.5.bin`, `smartpc-full-0.7.5.bin`, `smartpc-0.7.5_bootloader.bin`, `smartpc-0.7.5_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS`. Проверка: `python scripts/ota_release_selftest.py --release-dir output/release/0.7.5`. Готовые файлы — [`releases/firmware-0.7.5/`](../../releases/firmware-0.7.5/); фид — [`updates/firmware.json`](../../updates/firmware.json).
-- **Прошивка платы:** из агента («Обновление» → «Прошить новую плату…» → «Новая плата…»/«Восстановить мою плату…», встроенный full 0.7.5, авто-ловля ROM, фолбэк BOOT+RESET) или вручную esptool (см. главный README; `esptool` — внешний GPL‑2.0 инструмент). Прошиватель/агент проверяют SHA‑256, 3 сегмента, `app_desc` (project `alice_matter`, версия, chip_id=9), OTA-таблицу до открытия порта.
-- **OTA:** по USB (все версии 0.3.0+) или по Wi‑Fi (прошивка 0.7.0+; первый переход с 0.5.0–0.6.0 — только по USB); из агента 0.7.12 — автообновление по фидам GitHub (Setup — ассет SourceCraft + запасной GitHub raw, образы — SourceCraft RAW).
+- **Релиз:** `python scripts/build_firmware_full.py --version 0.7.6 --fw-number 76 --out-dir output/release/0.7.6` → `smartpc-0.7.6.bin`, `smartpc-full-0.7.6.bin`, `smartpc-0.7.6_bootloader.bin`, `smartpc-0.7.6_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS`. Проверка: `python scripts/ota_release_selftest.py --release-dir output/release/0.7.6`. Готовые файлы — [`releases/firmware-0.7.6/`](../../releases/firmware-0.7.6/); фид — [`updates/firmware.json`](../../updates/firmware.json).
+- **Прошивка платы:** из агента («Обновление» → «Прошить новую плату…» → «Новая плата…»/«Восстановить мою плату…», встроенный full 0.7.6, авто-ловля ROM, фолбэк BOOT+RESET) или вручную esptool (см. главный README; `esptool` — внешний GPL‑2.0 инструмент). Прошиватель/агент проверяют SHA‑256, 3 сегмента, `app_desc` (project `alice_matter`, версия, chip_id=9), OTA-таблицу до открытия порта.
+- **OTA:** по USB (все версии 0.3.0+) или по Wi‑Fi (прошивка 0.7.0+; первый переход с 0.5.0–0.6.0 — только по USB); из агента 0.7.13 — автообновление по фидам GitHub (Setup — ассет SourceCraft + запасной GitHub raw, образы — SourceCraft RAW).
 
 ## Отладка
 

@@ -8,21 +8,27 @@ namespace AlicePC.Firmware;
 /// <summary>
 /// v0.3.3 ("Flash a new board"): the firmware image, manifest and Matter pairing QR embedded into
 /// AlicePC.Core (and therefore into SmartPC.exe) as resources, so a brand-new board can be provisioned fully
-/// offline. Built-in image = the current full release; for the 0.7.7 agent it is the Smart PC On Dongle 0.7.5
-/// (release files smartpc-*; fwVersionNumber=75, so Yandex shows "75"), bootloader + partition table + app;
+/// offline. Built-in image = the current full release; for the 0.7.13 agent it is the Smart PC On Dongle 0.7.6
+/// (release files smartpc-*; fwVersionNumber=76, so Yandex shows "76"), bootloader + partition table + app;
 /// NVS/otadata are NOT included and are never
 /// written by the flasher.
 /// </summary>
 public static class EmbeddedFirmware
 {
-    // Full 0.7.5 release embedded from releases/firmware-0.7.5 (smartpc-full-0.7.5.bin 1678432 B, smartpc-manifest.json
-    // 1933 B, fwVersionNumber=75; notes: Исправлено: перезагрузка донгла при первом добавлении в Яндекс — стек задачи Wi-Fi при остановке/логировании и потокобезопасность лог-хука.). 0.7.5 = 0.7.4 + the F2 fix: the wifi task stack +3072 B (6656->9728) and a thread-safe log hook (mutex, no shared buffer/memmove); CHIP stack 12288, USB stack 8192; RESET_REASON/HEAP_FREE_NOW reset= kept; coredump/watchpoint off, partition table as 0.7.4 (no coredump partition); test build 0.7.5-logfix2: 6/6 pairing cycles without a panic.
+    // Full 0.7.6 release embedded from releases/firmware-0.7.6 (smartpc-full-0.7.6.bin 1678112 B, smartpc-manifest.json
+    // 1931 B, fwVersionNumber=76; notes: Тестовые опции Matter отключены: test setup params, Test Event Trigger с ключом по умолчанию и тестовый серийный номер. Сопряжение, QR и функции ПК не менялись.).
+    // v0.7.13: 0.7.6 = 0.7.5 + the Matter test options disabled (CONFIG_ENABLE_TEST_SETUP_PARAMS,
+    // CONFIG_TEST_EVENT_TRIGGER_ENABLED, CONFIG_USE_TEST_SERIAL_NUMBER=""): the test setup parameters, the Test Event
+    // Trigger with its default key and the test serial number are gone; the application code, the protocol, the
+    // pairing QR and the PC functions are unchanged. The bootloader and the partition table are byte-identical to
+    // 0.7.5; the app is 1547040 B, the full image 1678112 B. Pairing payload/code/QR unchanged.
+    // 0.7.5 = 0.7.4 + the F2 fix: the wifi task stack +3072 B (6656->9728) and a thread-safe log hook (mutex, no shared buffer/memmove); CHIP stack 12288, USB stack 8192; RESET_REASON/HEAP_FREE_NOW reset= kept; coredump/watchpoint off, partition table as 0.7.4 (no coredump partition); test build 0.7.5-logfix2: 6/6 pairing cycles without a panic.
     // 0.7.4 and earlier changes included unchanged: SoftwareVersion report to the subscribed controller
     // (0.7.4: FW_REPORT attrs=SoftwareVersion); PAIR|OPEN/CLOSE in the CHIP task (0.7.3); Wi-Fi OTA robustness
     // (0.7.1/0.7.2); OTA over AUTH-TCP (0.7.0); @A|PAIR/@A|RESET + B1 (0.6.0); @A|SELECT/Home Lab branding/AUTH tag
     // (0.5.0). Pairing payload/code/QR unchanged.
-    public const string BuiltInVersion = "0.7.5";
-    public const string BuiltInFullFileName = "smartpc-full-0.7.5.bin";
+    public const string BuiltInVersion = "0.7.6";
+    public const string BuiltInFullFileName = "smartpc-full-0.7.6.bin";
     public const string ManifestFileName = "smartpc-manifest.json";
     public const string QrResourceFileName = "pairing-qr.png";
 

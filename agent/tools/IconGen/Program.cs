@@ -24,12 +24,14 @@ internal static class Program
         Directory.CreateDirectory(outDir);
 
         var sizes = new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 };
-        WriteIco(Path.Combine(outDir, "alicepc.ico"), sizes.Select(s => DrawAppIcon(s, null)).ToList());
-        WriteIco(Path.Combine(outDir, "tray-connected.ico"), sizes.Where(s => s <= 128).Select(s => DrawAppIcon(s, Connected)).ToList());
-        WriteIco(Path.Combine(outDir, "tray-disconnected.ico"), sizes.Where(s => s <= 128).Select(s => DrawAppIcon(s, Disconnected)).ToList());
-        WriteIco(Path.Combine(outDir, "tray-unavailable.ico"), sizes.Where(s => s <= 128).Select(s => DrawAppIcon(s, Unavailable)).ToList());
+        WriteIco(Path.Combine(outDir, "alicepc.ico"), sizes.Select(DrawAppIcon).ToList());
+        // v0.7.13: tray icons use the whole tile with a coloured status ring around the rounded square,
+        // not the big bottom-right status dot that covered most of the power glyph at 16-24 px.
+        WriteIco(Path.Combine(outDir, "tray-connected.ico"), sizes.Where(s => s <= 128).Select(s => DrawTrayIcon(s, Connected)).ToList());
+        WriteIco(Path.Combine(outDir, "tray-disconnected.ico"), sizes.Where(s => s <= 128).Select(s => DrawTrayIcon(s, Disconnected)).ToList());
+        WriteIco(Path.Combine(outDir, "tray-unavailable.ico"), sizes.Where(s => s <= 128).Select(s => DrawTrayIcon(s, Unavailable)).ToList());
 
-        using (var png = DrawAppIcon(256, null))
+        using (var png = DrawAppIcon(256))
         {
             png.Save(Path.Combine(outDir, "alicepc-256.png"), ImageFormat.Png);
         }
@@ -50,7 +52,64 @@ internal static class Program
         return 0;
     }
 
-    private static Bitmap DrawAppIcon(int size, Color? badge)
+    /// <summary>
+    /// v0.7.13: tray icon = the app tile filling the canvas + a coloured status ring along the rounded-square
+    /// outline instead of a status dot. Green = connected, orange = disconnected, red = unavailable.
+    /// The ring is drawn inside the same tile bounds, so the tile is larger than the old 89% one and the
+    /// power glyph stays fully visible at 16-24 px. The app/wizard icon is unaffected.
+    /// </summary>
+    private static Bitmap DrawTrayIcon(int size, Color status)
+    {
+        var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.Clear(Color.Transparent);
+
+        // The tile fills almost the whole canvas (only a 2% outer margin for antialiasing).
+        var inset = size * 0.02f;
+        var rect = new RectangleF(inset, inset, size - 2 * inset, size - 2 * inset);
+        var radius = size * 0.24f;
+        using (var path = RoundedRect(rect, radius))
+        using (var brush = new LinearGradientBrush(rect, AccentA, AccentB, 45f))
+        {
+            g.FillPath(brush, path);
+        }
+
+        if (size >= 32)
+        {
+            using var highlight = new LinearGradientBrush(new RectangleF(0, 0, size, size * 0.55f), Color.FromArgb(55, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
+            using var path = RoundedRect(rect, radius);
+            g.FillPath(highlight, path);
+        }
+
+        // White power glyph, centred and slightly larger than in the plain app icon.
+        var cx = size / 2f;
+        var cy = size / 2f;
+        var r = size * 0.225f;
+        var penWidth = Math.Max(1.5f, size * 0.085f);
+        using (var pen = new Pen(Color.White, penWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            g.DrawArc(pen, cx - r, cy - r + size * 0.02f, 2 * r, 2 * r, 302f, 296f);
+            g.DrawLine(pen, cx, cy - r * 1.18f, cx, cy - r * 0.10f);
+        }
+
+        // Coloured status ring inside the tile edge (no extra padding, no covering dot).
+        var ringWidth = Math.Max(1.5f, size * 0.085f);
+        var ringInset = inset + ringWidth / 2f;
+        var ringRect = new RectangleF(ringInset, ringInset, size - 2 * ringInset, size - 2 * ringInset);
+        var ringRadius = Math.Max(1f, radius - ringWidth / 2f);
+        using (var ringPath = RoundedRect(ringRect, ringRadius))
+        using (var ringPen = new Pen(status, ringWidth) { LineJoin = LineJoin.Round })
+        {
+            g.DrawPath(ringPen, ringPath);
+        }
+
+        return bmp;
+    }
+
+    private static Bitmap DrawAppIcon(int size)
     {
         var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
@@ -87,17 +146,6 @@ internal static class Program
             g.DrawLine(pen, cx, cy - r * 1.18f, cx, cy - r * 0.10f);
         }
 
-        if (badge.HasValue)
-        {
-            var br = size * 0.25f;
-            var bcx = size - br - size * 0.07f;
-            var bcy = size - br - size * 0.07f;
-            using var border = new SolidBrush(Color.White);
-            g.FillEllipse(border, bcx - br - size * 0.045f, bcy - br - size * 0.045f, 2 * br + size * 0.09f, 2 * br + size * 0.09f);
-            using var fill = new SolidBrush(badge.Value);
-            g.FillEllipse(fill, bcx - br, bcy - br, 2 * br, 2 * br);
-        }
-
         return bmp;
     }
 
@@ -125,7 +173,7 @@ internal static class Program
         // Icon badge in the middle-upper area
         var iconSize = 92;
         var iconTop = height * 0.22f;
-        using (var icon = DrawAppIcon(iconSize, null))
+        using (var icon = DrawAppIcon(iconSize))
         {
             g.DrawImage(icon, (width - iconSize) / 2f, iconTop, iconSize, iconSize);
         }
@@ -150,7 +198,7 @@ internal static class Program
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.Clear(Color.Transparent);
-        using var icon = DrawAppIcon(size, null);
+        using var icon = DrawAppIcon(size);
         g.DrawImage(icon, 0, 0, size, size);
         return bmp;
     }

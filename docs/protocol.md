@@ -1,6 +1,6 @@
 # Протокол донгл ↔ Windows-агент (`@A|` v2)
 
-Актуально для **агента Smart PC 0.7.12** и **прошивки Smart PC On Dongle 0.7.5**. Изменения протокола — только с увеличением `proto`.
+Актуально для **агента Smart PC 0.7.13** и **прошивки Smart PC On Dongle 0.7.6**. Изменения протокола — только с увеличением `proto`.
 Связанные документы: [архитектура](architecture.md), [OTA](protocol.md#ota-протокол), [автообновления](updates.md), [ADR-0004](adr/ADR-0004-usb-hid-wol-agent.md).
 
 ## Транспорт и кадрирование
@@ -50,7 +50,7 @@ Legacy (для отладки/скриптов; агент не использу
 Примеры:
 
 ```
-@A|HELLO|fw=0.7.5|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1
+@A|HELLO|fw=0.7.6|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1
 @A|STATE|pc=1|pending=0|sel=6|lamps=4:0,5:0,6:1
 @A|EV|MAIN_OFF|sel=6
 @A|EV|WAKE|wol=1|hid=1|hid_mounted=1|reason=cmd
@@ -147,7 +147,7 @@ Legacy (для отладки/скриптов; агент не использу
 Источники: `firmware/alice_idf/main/alice_net.c/.h`, `app_main.cpp`; `agent/src/AlicePC.Core/Connectivity/*`.
 
 - **Транспорт:** донгл — TCP-сервер на порту **3232** (один клиент; те же кадры `@A|` v2, что по USB CDC); UDP discovery на 3232; в TCP-сокет идут только `@A|`-строки. **USB — приоритет:** пока USB смонтирован, новый TCP-accept получает `@A|ERR|cmd=AUTH|reason=usb_priority` и закрывается; активный TCP-клиент закрывается (`NET_CLIENT_CLOSED reason=usb_priority`). Агент воспринимает `usb_priority` как «переключись на USB».
-- **Discovery (UDP 3232):** клиент шлёт `@A|DISC|v=1` (11 байт, **без `\n`**; ≤64 Б, broadcast+subnet); донгл отвечает `@A|DISC|v=1|name=SmartPCOn-C70C|ip=192.168.1.50|port=3232|fw=0.7.5|proto=2|net_ver=1|usb=0|auth=1` (при USB — `usb=1`; имя/версия/IP — пример). Принимается только `v=1`; `v=2`/мусор игнорируются. Если discovery не нашёл — ручной IP/порт.
+- **Discovery (UDP 3232):** клиент шлёт `@A|DISC|v=1` (11 байт, **без `\n`**; ≤64 Б, broadcast+subnet); донгл отвечает `@A|DISC|v=1|name=SmartPCOn-C70C|ip=192.168.1.50|port=3232|fw=0.7.6|proto=2|net_ver=1|usb=0|auth=1` (при USB — `usb=1`; имя/версия/IP — пример). Принимается только `v=1`; `v=2`/мусор игнорируются. Если discovery не нашёл — ручной IP/порт.
 - **AUTH (nonce/HMAC-SHA256, только по TCP):**
   ```
   C→S: @A|AUTH|ver=1|nonce=<32hex>                          (client_nonce = 16 случайных байт)
@@ -159,7 +159,7 @@ Legacy (для отладки/скриптов; агент не использу
   ```
   Токен — 32 случайных байта (64 hex), хранится в NVS `alice_agent/wifi_token`. После `AUTH|ok` донгл **не шлёт HELLO проактивно** — агент сам отправляет `@A|HELLO|agent=…`. Повторный `AUTH` после ok → `ERR|cmd=AUTH|reason=bad_arg`. Ошибки: `ERR|cmd=AUTH|reason=<no_token|busy|usb_priority|bad_auth|bad_arg|rate_limited|timeout>` + закрытие соединения; rate-limit 5 попыток/60 с, успешный AUTH сбрасывает счётчик; в логах токен/proof не печатаются.
 - **Провижининг токена (только по USB):** `C→S (USB): @A|PROVISION|TOKEN=<64hex>` → `S→C: @A|PROVISION|ok|net=1|net_ver=1|token=1`; `C→S (USB): @A|PROVISION|CLEAR=1` → `…|ok|net=1|net_ver=1|token=0`. По TCP → `ERR|cmd=PROVISION|reason=usb_only`, токен не меняется. Ошибки: `usb_only`, `bad_token` (не 64 hex), `not_ready`. Токен не логируется. `BOOT` 5 с / `RESET` стирают `wifi_token` (и `alice_agent` при FULL); после `RESET|PAIRING` `PROVISION` идемпотентен → `NET_TOKEN unchanged len=64`; после `RESET|FULL` — `NET_TOKEN_SET len=64`.
-- **`HELLO`:** `@A|HELLO|fw=0.7.5|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1`. `net=1|net_ver=1` — только при успешном старте сети **и** привязанных сокетах; на старте возможен транзитный `net=0|net_ver=0` (до ~2 с) — агент перезапрашивает `HELLO`/`GET`; устойчивый `net=0` значит «сеть не поднялась, работай по USB».
+- **`HELLO`:** `@A|HELLO|fw=0.7.6|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1`. `net=1|net_ver=1` — только при успешном старте сети **и** привязанных сокетах; на старте возможен транзитный `net=0|net_ver=0` (до ~2 с) — агент перезапрашивает `HELLO`/`GET`; устойчивый `net=0` значит «сеть не поднялась, работай по USB».
 - **Команды по TCP после AUTH:** `HELLO/GET/STATE/CONFIG/TEST/SELECT/PAIR/RESET|PAIRING/OTA` — тот же протокол v2; `MAIN_OFF`/выбор/лампы/действия работают; `PROVISION` → `usb_only`; `RESET|FULL` → `usb_only`; `DISC` по TCP игнорируется.
 - **Wi‑Fi-only (USB не смонтирован):** `HELLO … hid_enabled=1` (настройка), но HID физически недоступен: `TEST|HID` → `@A|EV|WAKE|wol=0|hid=0|hid_mounted=0|reason=test`; `TEST|WOL` → WOL-пакет; `EV|WAKE` — `hid=0|hid_mounted=0`. WOL — основной путь пробуждения; агент не пытается HID и не ждёт `hid=1`.
 - **Безопасность:** управление по LAN только после AUTH; токен — 32 случайных байта; не слать токен/proof куда попало — только на найденный discovery/указанный пользователем IP; discovery открыт (имя/IP/версия/`usb`/`auth`), но не даёт управления; трафик не шифруется (HMAC защищает аутентификацию, не конфиденциальность). Модель доверия — доверенная домашняя LAN; при AP isolation discovery не работает → ручной IP.

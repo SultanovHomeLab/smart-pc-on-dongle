@@ -17,7 +17,7 @@
 > Что нового — [«Что нового»](#что-нового) и [CHANGELOG.md](CHANGELOG.md); готовые файлы — [`releases/`](releases/); фиды автообновлений — [`updates/`](updates/).
 > Проект **неофициальный и любительский (DIY)**: тестовые VID/PID/DAC, без сертификации CSA, без подписи образов; Wi‑Fi-управление — HMAC без TLS; модель доверия S1. Прочитайте [«Ограничения и безопасность»](#ограничения-и-безопасность) перед покупкой железа.
 
-> **Зеркало:** [SourceCraft](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle) (релиз [`v0.7.11`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.11)). GitHub — витрина и зеркало исходников/фидов: фиды `updates/*.json` лежат на GitHub, а ссылки на Setup и образы прошивки в них ведут на **RAW SourceCraft** (`raw.sourcecraft.tech`).
+> **Зеркало:** [SourceCraft](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle) (релиз [`v0.7.11`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.11)). GitHub — витрина и зеркало исходников/фидов: фиды `updates/*.json` лежат на GitHub, а ссылки на Setup и образы прошивки в них ведут на **RAW SourceCraft** (`raw.sourcecraft.tech`). В [GitHub Release v0.7.11](https://github.com/SultanovHomeLab/smart-pc-on-dongle/releases/tag/v0.7.11) установщик также приложен **ассетом** — там видно число скачиваний.
 
 > **Сколько стоит:** один раз купить плату ESP32‑S3 Super Mini (≈300–400 ₽ за штуку) — и всё. Агент, прошивка, обновления и само управление **бесплатны** (Apache‑2.0): подписки, платного аккаунта и облачных платежей проекта нет.
 
@@ -555,7 +555,7 @@ Current versions: **agent 0.7.11 + firmware 0.7.5** (Yandex shows the firmware v
 
 > Unofficial hobby project. Test Vendor ID/Product ID `0xFFF1`/`0x8001`, discriminator 1443, passcode 59371482, test DAC (not CSA-certified), unsigned images, no secure boot, Wi‑Fi control with HMAC but no TLS, trust model S1. Read [*Limitations and security*](#limitations-and-security) first.
 
-> **Mirror:** [SourceCraft](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle) (release [`v0.7.11`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.11)). GitHub is the showcase and mirror of the sources/feeds: the `updates/*.json` feeds live on GitHub, while the Setup and firmware image links inside them point to **SourceCraft RAW** (`raw.sourcecraft.tech`).
+> **Mirror:** [SourceCraft](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle) (release [`v0.7.11`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.11)). GitHub is the showcase and mirror of the sources/feeds: the `updates/*.json` feeds live on GitHub, while the Setup and firmware image links inside them point to **SourceCraft RAW** (`raw.sourcecraft.tech`). In the [GitHub Release v0.7.11](https://github.com/SultanovHomeLab/smart-pc-on-dongle/releases/tag/v0.7.11) the installer is also attached as an **asset** — the download count is visible there.
 
 > **What it costs:** a one‑time purchase of the ESP32‑S3 Super Mini board (≈300–400 RUB per board) — that's all. The agent, firmware, updates and the control itself are **free** (Apache‑2.0): there is no subscription, paid account or cloud fee from the project.
 

@@ -70,7 +70,7 @@ public sealed class AgentUpdateInfo
 
 /// <summary>
 /// v0.7.7: parser/validator of the agent feed updates/agent.json. Required: schemaVersion=1, version
-/// (x.y.z), setup_url (absolute https:/), setup_size (1 MiB..160 MiB — the real Setup is ~60 MiB), setup_sha256
+/// (x.y.z), setup_url (absolute https:), setup_size (1 MiB..160 MiB — the real Setup is ~60 MiB), setup_sha256
 /// (64 hex). v0.7.9: optional setup_fallback_url — one absolute https:// URL tried after setup_url
 /// (empty/absent = no fallback). Optional exe_url/exe_size/exe_sha256 — either all three valid or all absent.
 /// Unknown fields are ignored.

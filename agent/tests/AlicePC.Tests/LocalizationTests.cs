@@ -1233,4 +1233,164 @@ public class LocalizationTests
             }
         }
     }
+
+    [Fact]
+    public void V012_S5WakeAndButtonSettingsKeys_AreLocalized_AndSimple()
+    {
+        // v0.7.12: the "Wake from a full shutdown (S5)" block on the System settings tab (status lines,
+        // "Set up wake from S5", the verdict, the recommendations), the hidden-button-settings action, action 4
+        // ("Turn off the display") and the ACPI-device-absent hints. Plain user-facing wording: no registry keywords
+        // (*WakeOnMagicPacket, EnablePME), no PowerShell/cmdlet/CIM names, no wake_armed/wake_programmable internals.
+        var keys = new[]
+        {
+            "system.section.s5", "system.hint.s5", "system.s5.womp", "system.s5.pme", "system.s5.pmeHint",
+            "system.s5.armed", "system.s5.fastStartup", "system.s5.on", "system.s5.off", "system.s5.unavailable",
+            "system.s5.enableWomp", "system.s5.enablePme", "system.s5.confirmWomp", "system.s5.confirmPme",
+            "system.s5.configure", "system.s5.confirm", "system.s5.already", "system.s5.changeWomp", "system.s5.changePme",
+            "system.s5.changePattern", "system.s5.changeFastStartup", "system.s5.changeDeviceWake",
+            "system.s5.changeUnavailable", "system.s5.itemWomp", "system.s5.itemPme", "system.s5.itemPattern",
+            "system.s5.itemFastStartup", "system.s5.itemDeviceWake", "system.s5.nothingToChange", "system.s5.unknownItems",
+            "system.s5.summary", "system.s5.readyYes", "system.s5.readyNo", "system.s5.readyUnknown", "system.s5.result",
+            "system.s5.none", "system.s5.recommendations", "system.buttonsUnhide", "system.buttonsHiddenNote",
+            "system.confirmUnhide", "system.device.powerButton", "system.device.sleepButton", "system.device.lid",
+            "system.noButtonDevice", "system.deviceUnknown", "system.action.4", "error.device_not_present",
+        };
+        foreach (var key in keys)
+        {
+            Assert.True(L10n.HasKey("ru", key), $"RU missing {key}");
+            Assert.True(L10n.HasKey("en", key), $"EN missing {key}");
+            Assert.False(string.IsNullOrWhiteSpace(L10n.Get("ru", key)), $"RU empty {key}");
+            Assert.False(string.IsNullOrWhiteSpace(L10n.Get("en", key)), $"EN empty {key}");
+            // Feature names ("Wake on Magic Packet", "Enable PME", "Wake on Pattern Match") and the "none" dash are
+            // intentionally the same in both languages; every other key must actually be translated.
+            if (key is not ("system.s5.womp" or "system.s5.pme" or "system.s5.itemWomp" or "system.s5.itemPme"
+                or "system.s5.itemPattern" or "system.s5.none"))
+            {
+                Assert.NotEqual(L10n.Get("ru", key), L10n.Get("en", key));
+            }
+        }
+
+        // Placeholders the callers pass.
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.womp"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.pme"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.armed"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.fastStartup"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.summary"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.confirm"));
+            Assert.Contains("{1}", L10n.Get(lang, "system.s5.confirm"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.changeUnavailable"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.s5.unknownItems"));
+            foreach (var arg in new[] { "{0}", "{1}", "{2}", "{3}" })
+            {
+                Assert.Contains(arg, L10n.Get(lang, "system.s5.result"));
+            }
+
+            Assert.Contains("{0}", L10n.Get(lang, "system.noButtonDevice"));
+            Assert.Contains("{0}", L10n.Get(lang, "system.deviceUnknown"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "system.s5.already"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "system.s5.recommendations"));
+            Assert.DoesNotContain("{", L10n.Get(lang, "system.confirmUnhide"));
+        }
+
+        // Required wording: "owner" words, the S5 facts, the recommendations (WOL only in S5, HID does not work in S5;
+        // BIOS Power On By PCI-E = Enabled / ErP Ready = Disabled; the dongle stays online in Yandex Home; the 30–60 s
+        // check; Fast Startup can stay off — hibernation does not depend on it).
+        Assert.Contains("полного выключения (S5)", L10n.Get("ru", "system.section.s5"));
+        Assert.Contains("full shutdown (S5)", L10n.Get("en", "system.section.s5"));
+        var hintRu = L10n.Get("ru", "system.hint.s5");
+        Assert.Contains("только Wake on Magic Packet", hintRu);
+        Assert.Contains("HID", hintRu);
+        Assert.Contains("S5", hintRu);
+        Assert.Contains("Enable PME", hintRu);
+        var hintEn = L10n.Get("en", "system.hint.s5");
+        Assert.Contains("only by Wake on Magic Packet", hintEn);
+        Assert.Contains("HID", hintEn);
+        Assert.Contains("Enable PME", hintEn);
+        Assert.Contains("Intel I211", L10n.Get("ru", "system.s5.pmeHint"));
+        Assert.Contains("Intel I211", L10n.Get("en", "system.s5.pmeHint"));
+        Assert.Contains("Enable PME", L10n.Get("ru", "system.s5.pmeHint"));
+        Assert.Contains("Enable PME", L10n.Get("en", "system.s5.pmeHint"));
+        Assert.Contains("Wake on Magic Packet", L10n.Get("ru", "system.s5.womp"));
+        Assert.Contains("Enable PME", L10n.Get("ru", "system.s5.pme"));
+        Assert.Contains("Готово к пробуждению из полного выключения (S5)", L10n.Get("ru", "system.s5.summary"));
+        Assert.Contains("Ready to wake from a full shutdown (S5)", L10n.Get("en", "system.s5.summary"));
+        Assert.Equal("да", L10n.Get("ru", "system.s5.readyYes"));
+        Assert.Equal("нет", L10n.Get("ru", "system.s5.readyNo"));
+        Assert.Equal("неизвестно", L10n.Get("ru", "system.s5.readyUnknown"));
+        Assert.Equal("yes", L10n.Get("en", "system.s5.readyYes"));
+        Assert.Equal("no", L10n.Get("en", "system.s5.readyNo"));
+        Assert.Equal("unknown", L10n.Get("en", "system.s5.readyUnknown"));
+        Assert.Contains("Настроить пробуждение из S5", L10n.Get("ru", "system.s5.configure"));
+        Assert.Contains("Set up wake from S5", L10n.Get("en", "system.s5.configure"));
+        Assert.Contains("Будет изменено", L10n.Get("ru", "system.s5.confirm"));
+        Assert.Contains("Will be changed", L10n.Get("en", "system.s5.confirm"));
+
+        var recRu = L10n.Get("ru", "system.s5.recommendations");
+        Assert.Contains("Power On By PCI-E", recRu);
+        Assert.Contains("ErP Ready", recRu);
+        Assert.Contains("Дом", recRu);
+        Assert.Contains("30–60", recRu);
+        Assert.Contains("гибернация от него не зависит", recRu);
+        Assert.Contains("Быстрый запуск можно не включать", recRu);
+        Assert.Contains("S5", recRu);
+        Assert.Contains("HID", recRu);
+        var recEn = L10n.Get("en", "system.s5.recommendations");
+        Assert.Contains("Power On By PCI-E", recEn);
+        Assert.Contains("ErP Ready", recEn);
+        Assert.Contains("Yandex Home", recEn);
+        Assert.Contains("30–60", recEn);
+        Assert.Contains("hibernation does not depend on it", recEn);
+        Assert.Contains("Fast Startup can stay off", recEn);
+        Assert.Contains("HID", recEn);
+
+        // Addendum 1: action 4 and the reveal of the hidden button settings (the explanation keeps UIBUTTON_ACTION and
+        // points at the button; the confirmation is an explicit user action).
+        Assert.Equal("Отключить дисплей", L10n.Get("ru", "system.action.4"));
+        Assert.Equal("Turn off the display", L10n.Get("en", "system.action.4"));
+        Assert.Contains("Показать настройки кнопок", L10n.Get("ru", "system.buttonsUnhide"));
+        Assert.Contains("Show button settings", L10n.Get("en", "system.buttonsUnhide"));
+        Assert.Contains("UIBUTTON_ACTION", L10n.Get("ru", "system.buttonsUnsupportedExplain"));
+        Assert.Contains("UIBUTTON_ACTION", L10n.Get("en", "system.buttonsUnsupportedExplain"));
+        Assert.Contains("Показать настройки кнопок", L10n.Get("ru", "system.buttonsUnsupportedExplain"));
+        Assert.Contains("Show button settings", L10n.Get("en", "system.buttonsUnsupportedExplain"));
+        Assert.Contains("скрывает", L10n.Get("ru", "system.confirmUnhide"));
+        Assert.Contains("hides them", L10n.Get("en", "system.confirmUnhide"));
+        Assert.Contains("Windows скрывает", L10n.Get("ru", "system.buttonsHiddenNote"));
+        Assert.Contains("Windows hides", L10n.Get("en", "system.buttonsHiddenNote"));
+
+        // Addendum 2: the ACPI device absent / unknown hints; error.device_not_present is a plain sentence.
+        Assert.Contains("нет устройства", L10n.Get("ru", "system.noButtonDevice"));
+        Assert.Contains("no {0} device", L10n.Get("en", "system.noButtonDevice"));
+        Assert.Contains("Не удалось определить", L10n.Get("ru", "system.deviceUnknown"));
+        Assert.Contains("Could not determine", L10n.Get("en", "system.deviceUnknown"));
+        Assert.Contains("кнопка питания", L10n.Get("ru", "system.device.powerButton"));
+        Assert.Contains("power button", L10n.Get("en", "system.device.powerButton"));
+        Assert.Contains("кнопка сна", L10n.Get("ru", "system.device.sleepButton"));
+        Assert.Contains("sleep button", L10n.Get("en", "system.device.sleepButton"));
+        Assert.Contains("крышка", L10n.Get("ru", "system.device.lid"));
+        Assert.Contains("lid", L10n.Get("en", "system.device.lid"));
+        Assert.Contains("отсутствует на этом ПК", L10n.Get("ru", "error.device_not_present"));
+        Assert.Contains("not present on this PC", L10n.Get("en", "error.device_not_present"));
+
+        // Same plain-wording rule as the other System settings texts: no registry keywords, cmdlet names or internals.
+        var forbidden = new[]
+        {
+            "*WakeOnMagicPacket", "WakeOnMagicPacket", "*WakeOnPattern", "WakeOnPattern", "EnablePME", "PMEEnable",
+            "RegistryKeyword", "RegistryValue", "Set-NetAdapter", "PowerShell", "CIM", "wake_armed",
+            "wake_programmable", "token", "hex", "слот", "slot", "образ", "ламп", "lamp", "манифест", "manifest",
+        };
+        foreach (var lang in new[] { "ru", "en" })
+        {
+            foreach (var key in keys)
+            {
+                var value = L10n.Get(lang, key);
+                foreach (var word in forbidden)
+                {
+                    Assert.False(value.Contains(word, StringComparison.OrdinalIgnoreCase), $"{lang} '{key}' must not contain technical jargon '{word}': {value}");
+                }
+            }
+        }
+    }
 }

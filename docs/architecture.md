@@ -2,7 +2,7 @@
 
 **Home Lab / Smart PC On Dongle** — DIY-комплект из USB-донгла (ESP32‑S3 Super Mini, Matter over Wi‑Fi) и Windows-агента **Smart PC** донгл будит ПК (Wake-on-LAN по Wi‑Fi/Ethernet и USB HID), выключает его (гибернация / сон / выключение по выбранному режиму) и передаёт в «Дом с Алисой» реальное состояние ПК.
 
-Актуально для **агента 0.7.11** и **прошивки 0.7.5**. Протокол — [protocol.md](protocol.md); выпуск обновлений — [updates.md](updates.md); ограничения — [known-issues.md](known-issues.md); решения — [adr/](adr).
+Актуально для **агента 0.7.12** и **прошивки 0.7.5**. Протокол — [protocol.md](protocol.md); выпуск обновлений — [updates.md](updates.md); ограничения — [known-issues.md](known-issues.md); решения — [adr/](adr).
 
 ## Компоненты
 
@@ -38,8 +38,9 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Служба `SmartPC`** (LocalSystem, автостарт, восстановление при сбое): каналы USB (`SerialLinkProvider`, VID/PID `303A:82A0`) и Wi‑Fi (`WifiLinkProvider`: discovery → AUTH → TCP 3232), failover USB→Wi‑Fi, heartbeat `STATE|ON` каждые 5 с, `CONFIG`, `SELECT`, `PAIR`/`RESET`, OTA (USB/Wi‑Fi), ROM-флашер (нативный C#, без esptool: только ROM-порт `303A:1001`, 3 сегмента, NVS/phy/otadata не пишутся), системные настройки Windows (allowlist, read-back), действия питания с задержкой/отменой/watchdog, named pipe `SmartPC.Agent.v1`.
 - **Трей** (пользовательская сессия, автозапуск; 0.7.6: сворачивается по клику в панели задач): иконка состояния, меню, окно с вкладками **Статус / Сопряжение / Настройки / Настройки системы / Обновление**. Окно — WPF, RU/EN (язык системы или вручную), 100 %/125 % DPI.
 - **Обновления:** «Обновление» — текущие версии, автообновление (фиды `updates/agent.json`, `updates/firmware.json` на GitHub → файлы Setup/образов с RAW SourceCraft по ссылкам из фидов), «Проверить обновления», «Обновить агент», «Обновить прошивку», «Обновить из файла…» (офлайн), переустановка текущей версии, OTA по USB/Wi‑Fi, мастер «Прошить новую плату…» / «Восстановить мою плату…». Подробно — [updates.md](updates.md).
+- **Настройки системы (0.7.12):** блок «Пробуждение из полного выключения (S5)» (Wake on Magic Packet, **Enable PME**, адаптер разрешён будить, быстрый запуск; итог «Готово к S5: да/нет/неизвестно»; кнопки «Включить Wake on Magic Packet», «Включить Enable PME», **«Настроить пробуждение из S5»** — по подтверждению; рекомендации BIOS); действия кнопок/крышки с учётом наличия `PNP0C0C`/`PNP0C0E`/`PNP0C0D` (алиас `SBUTTONACTION`, действие 4 «Отключить дисплей», «Показать настройки кнопок» при скрытых `SUB_BUTTONS`); совместимость Windows 10/11 — primary → fallback: GUID → реестр → алиасы `powercfg`, keyword‑варианты NIC, PowerShell → реестр+netsh, WMI → CIM, честный статус «неизвестно».
 - **Данные:** `C:\ProgramData\SmartPC\config.json` (v3: язык, задержка, WOL/HID/COM, `wifi` с токеном), `logs\agent.log`, `logs\dongle.log`; `tray.log` — `%LOCALAPPDATA%\SmartPC\logs\tray.log` (или `C:\ProgramData\SmartPC\logs\tray.log`, если трей запущен с повышенными правами).
-- **Установщик:** Inno Setup, self-contained .NET 8 win-x64 (single-file `SmartPC.exe`), офлайн; в `SmartPC.exe` встроены полный образ прошивки (0.7.5 для 0.7.11) и QR сопряжения; тихая установка `/VERYSILENT` запускает трей (0.7.6+); in-place upgrade 0.5.x→… сохраняет данные; миграция с `AlicePC` 0.4.x не поддерживается.
+- **Установщик:** Inno Setup, self-contained .NET 8 win-x64 (single-file `SmartPC.exe`), офлайн; в `SmartPC.exe` встроены полный образ прошивки (0.7.5 для 0.7.12) и QR сопряжения; тихая установка `/VERYSILENT` запускает трей (0.7.6+); in-place upgrade 0.5.x→… сохраняет данные; миграция с `AlicePC` 0.4.x не поддерживается.
 
 ## Потоки данных
 
@@ -57,14 +58,14 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **LAN-злоумышленник без секрета:** управление по Wi‑Fi только после AUTH (HMAC-SHA256, nonce, rate-limit); трафик **не шифруется** (TLS нет); discovery не аутентифицирован (только имя/IP/версия); при AP isolation discovery не работает. Секрет 32 байта хранится в NVS и в `config.json` (доступен локальным пользователям — согласуется с S1).
 - **Образы и установщик:** установщик не подписан (SmartScreen); Secure Boot/шифрование Flash не включены; образы не подписаны — проверяется размер и SHA-256 из манифеста/фида; доверие — к HTTPS-источнику (GitHub-репозиторий) и его содержимому. Фиды и бинарники отдаются по HTTPS; SHA-256 в фиде — контроль целостности, не подпись.
 - **Matter:** тестовые VID/PID/DAC/параметры — устройство не сертифицировано CSA; совместимость с «Домом с Алисой» не гарантируется.
-- **Питание ПК:** только логическое управление (WOL/HID/команды ОС), без коммутации 220 В; HID из S5 обычно не будит; WOL из S5 зависит от BIOS/NIC.
+- **Питание ПК:** только логическое управление (WOL/HID/команды ОС), без коммутации 220 В; HID из S5 обычно не будит; WOL из S5 зависит от BIOS/NIC — **подтверждён живьём 01.01.2027** (Intel I211: `Enable PME` = Enabled, «Быстрый запуск» выключен; донгл в S5 оставался на связи).
 
 ## Сборка и выпуск
 
 - **Прошивка:** `scripts/env_idf.ps1` (ESP-IDF 5.5.5 в `tools/`, инструменты в `tools/espressif`), `idf.py -C firmware/alice_idf build`, `scripts/build_firmware_full.py` → `releases/firmware-<ver>/` (app/full/bootloader/partition_table/manifest/SHA256SUMS), `scripts/ota_release_selftest.py --release-dir …`. Компоненты esp-matter 1.5.1 / esp_tinyusb 2.4.0 — managed, по `main/idf_component.yml` и `dependencies.lock`; `managed_components/` не коммитится.
 - **Агент:** .NET 8 SDK, `tools\dotnet8\dotnet.exe test agent\tests\AlicePC.Tests\AlicePC.Tests.csproj -c Release`, `agent/build.ps1` (self-contained publish + Inno Setup) → `output\agent_release_<ver>\`; лог сборки `output\agent_build.log`. Требуется Inno Setup 6.
 - **Публикация:** бинарники — в `releases/agent-<ver>/` и `releases/firmware-<ver>/`; фиды — `updates/agent.json`, `updates/firmware.json`; git-коммит и тег `v<agent-ver>`; push — вручную (см. [PUBLISH_CHECKLIST.md](../PUBLISH_CHECKLIST.md)). `output/` — локальные артефакты сборки, в репозиторий не входит.
-- **Версии:** агент и прошивка версионируются независимо; в репозитории — актуальная пара (сейчас агент 0.7.11 + прошивка 0.7.5), история — в [CHANGELOG.md](../CHANGELOG.md).
+- **Версии:** агент и прошивка версионируются независимо; в репозитории — актуальная пара (сейчас агент 0.7.12 + прошивка 0.7.5), история — в [CHANGELOG.md](../CHANGELOG.md).
 
 ## Архитектурные решения
 

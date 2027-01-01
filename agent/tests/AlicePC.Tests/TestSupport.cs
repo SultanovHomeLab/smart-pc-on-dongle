@@ -1539,9 +1539,15 @@ internal sealed class FakeSystemPowerSettings : ISystemPowerSettings
         HibernateEnabled = true,
         HibernateAvailable = true,
         FastStartupEnabled = true,
+        // v0.7.12: the ACPI devices are present by default in the fake (the real desktop has only the
+        // power button — tests for the presence logic set the snapshot fields explicitly).
+        PowerButtonPresent = true,
+        SleepButtonPresent = true,
+        LidPresent = true,
         NicName = "Ethernet 2",
         NicDescription = "Intel(R) I211 Gigabit Network Connection",
         NicWakeOnMagicPacket = true,
+        NicEnablePme = true,
         NicWakeOnPattern = true,
         NicWakeOnPatternKeyword = "*WakeOnPattern",
         NicWakeArmed = false,
@@ -1626,6 +1632,20 @@ internal sealed class FakeSystemPowerSettings : ISystemPowerSettings
             case SystemSettingKeys.NicWakePattern:
                 Snapshot.NicWakeOnPattern = value != 0;
                 Snapshot.NicWakeOnPatternKeyword ??= "*WakeOnPattern";
+                break;
+            // v0.7.12: Enable PME, Wake on Magic Packet and the button-settings reveal.
+            case SystemSettingKeys.NicPme:
+                Snapshot.NicEnablePme = value != 0;
+                break;
+            case SystemSettingKeys.NicWol:
+                Snapshot.NicWakeOnMagicPacket = value != 0;
+                break;
+            case SystemSettingKeys.ButtonsUnhide:
+                if (value != 0)
+                {
+                    Snapshot.HiddenButtonSettings = new List<string>();
+                }
+
                 break;
             case SystemSettingKeys.DongleHidWake:
                 if (value != 0)

@@ -2626,7 +2626,8 @@ internal sealed class SettingsForm : Form
         const int actDcX = 492;
         const int actCurrentX = 626;
 
-        ComboBox AddActionRow(string title, SystemButtonActions actions, out ComboBox acCombo, out ComboBox dcCombo)
+        // v0.7.12: the power and sleep buttons accept action 4 ("Turn off the display"); the lid row keeps 0..3.
+        ComboBox AddActionRow(string title, SystemButtonActions actions, int maxAction, bool? present, string deviceLabel, out ComboBox acCombo, out ComboBox dcCombo)
         {
             var titleLabel = AddInlineLabel(page, x, y + 2, 180, title, UiTheme.FontBold, UiTheme.Text);
             titleLabel.AutoEllipsis = true;
@@ -2638,17 +2639,21 @@ internal sealed class SettingsForm : Form
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = UiTheme.Font,
             };
-            for (var i = 0; i <= 3; i++)
+            for (var i = 0; i <= maxAction; i++)
             {
                 acCombo.Items.Add(T("system.action." + i.ToString(CultureInfo.InvariantCulture)));
             }
 
             if (actions.Ac is int acValue)
             {
-                acCombo.SelectedIndex = Math.Clamp(acValue, 0, 3);
+                acCombo.SelectedIndex = Math.Clamp(acValue, 0, maxAction);
             }
 
-            Register(acCombo, actions.Supported);
+            // v0.7.12 (addendum 2): the row is editable only when Windows exposes the action AND the ACPI
+            // device actually exists (a desktop has no lid / sleep button, yet Windows keeps LIDACTION/SBUTTONACTION
+            // in the scheme). Addendum 3: when the detection failed (present unknown) the row stays editable (fail-open)
+            // and a hint says that the presence could not be determined.
+            Register(acCombo, actions.Supported && present != false);
             page.Controls.Add(acCombo);
 
             AddInlineLabel(page, actDcLabelX, y + 2, 86, T("system.dc"), UiTheme.FontSmall, UiTheme.Muted);
@@ -2659,17 +2664,17 @@ internal sealed class SettingsForm : Form
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = UiTheme.Font,
             };
-            for (var i = 0; i <= 3; i++)
+            for (var i = 0; i <= maxAction; i++)
             {
                 dcCombo.Items.Add(T("system.action." + i.ToString(CultureInfo.InvariantCulture)));
             }
 
             if (actions.Dc is int dcValue)
             {
-                dcCombo.SelectedIndex = Math.Clamp(dcValue, 0, 3);
+                dcCombo.SelectedIndex = Math.Clamp(dcValue, 0, maxAction);
             }
 
-            Register(dcCombo, actions.Supported);
+            Register(dcCombo, actions.Supported && present != false);
             page.Controls.Add(dcCombo);
 
             var currentText = actions.Supported
@@ -2688,31 +2693,84 @@ internal sealed class SettingsForm : Form
             };
             page.Controls.Add(current);
             y += 38;
+            if (present == false)
+            {
+                var noDevice = AddWrappedLabel(
+                    page,
+                    new Point(x, y),
+                    ContentWidth,
+                    T("system.noButtonDevice", deviceLabel),
+                    UiTheme.FontSmall,
+                    UiTheme.Muted);
+                y += noDevice.Height + 8;
+            }
+            else if (present == null)
+            {
+                // v0.7.12 (addendum 3): the device detection failed — fail-open: the row stays editable, the
+                // hint says that the presence could not be determined.
+                var unknownDevice = AddWrappedLabel(
+                    page,
+                    new Point(x, y),
+                    ContentWidth,
+                    T("system.deviceUnknown", deviceLabel),
+                    UiTheme.FontSmall,
+                    UiTheme.Warn);
+                y += unknownDevice.Height + 8;
+            }
+
             return acCombo;
         }
 
-        AddActionRow(T("system.powerButton"), snap.PowerButton, out var powerAc, out var powerDc);
+        AddActionRow(T("system.powerButton"), snap.PowerButton, 4, snap.PowerButtonPresent, T("system.device.powerButton"), out var powerAc, out var powerDc);
         _sysPowerAc = powerAc;
         _sysPowerDc = powerDc;
-        AddActionRow(T("system.sleepButton"), snap.SleepButton, out var sleepAc, out var sleepDc);
+        AddActionRow(T("system.sleepButton"), snap.SleepButton, 4, snap.SleepButtonPresent, T("system.device.sleepButton"), out var sleepAc, out var sleepDc);
         _sysSleepAc = sleepAc;
         _sysSleepDc = sleepDc;
-        AddActionRow(T("system.lid"), snap.LidClose, out var lidAc, out var lidDc);
+        AddActionRow(T("system.lid"), snap.LidClose, 3, snap.LidPresent, T("system.device.lid"), out var lidAc, out var lidDc);
         _sysLidAc = lidAc;
         _sysLidDc = lidDc;
         var anyButtonSupported = snap.PowerButton.Supported || snap.SleepButton.Supported || snap.LidClose.Supported;
+        // v0.7.12 (addendum 2): "Apply" needs at least one device that actually exists; absent devices are
+        // neither shown as editable nor sent to powercfg. Addendum 3: a failed detection (null) is fail-open — a
+        // supported action whose device presence is unknown does not block the button.
+        var anyButtonPresent = (snap.PowerButton.Supported && snap.PowerButtonPresent != false)
+            || (snap.SleepButton.Supported && snap.SleepButtonPresent != false)
+            || (snap.LidClose.Supported && snap.LidPresent != false);
         if (!anyButtonSupported)
         {
             // v0.2.1 (review 0.2.0 M2): on PCs where Windows exposes only UIBUTTON_ACTION the whole section is
             // disabled; explain why instead of leaving a terse "not supported" that looks broken.
+            // v0.7.12: on this Windows build (10 Enterprise 26H2) the SUB_BUTTONS definitions were hidden
+            // (Attributes=1, ATTRIB_HIDE) — the explanation now points at the "Show button settings" action below.
             var noButtons = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("system.buttonsUnsupportedExplain"), UiTheme.FontSmall, UiTheme.Muted);
             y += noButtons.Height + 8;
+        }
+
+        // v0.7.12: "Show button settings" — Windows hides the power/sleep/lid settings by default on some
+        // builds (Attributes bit 0 = ATTRIB_HIDE), so powercfg lists only UIBUTTON_ACTION and the rows stay disabled.
+        // The button asks the service to run the fixed allowlisted action buttons.unhide (powercfg -attributes
+        // SUB_BUTTONS <guid> -ATTRIB_HIDE for the five known GUIDs; reversible), then the tab is rebuilt and the rows
+        // become editable. Shown only while an action is not exposed AND the known definitions are actually hidden;
+        // an explicit user action with a confirmation — never automatic. Read-only/dev mode: disabled like the rest.
+        var buttonsNeedUnhide = (!snap.PowerButton.Supported || !snap.SleepButton.Supported || !snap.LidClose.Supported)
+            && snap.HiddenButtonSettings.Count > 0;
+        if (buttonsNeedUnhide)
+        {
+            var hiddenNote = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("system.buttonsHiddenNote"), UiTheme.FontSmall, UiTheme.Muted);
+            y += hiddenNote.Height + 6;
+            var btnUnhide = CreateButton(T("system.buttonsUnhide"), primary: false);
+            btnUnhide.Location = new Point(x, y);
+            btnUnhide.Click += async (_, _) => await UnhideButtonSettingsAsync();
+            Register(btnUnhide, true);
+            page.Controls.Add(btnUnhide);
+            y += ButtonH + 8;
         }
 
         var btnApplyPower = CreateButton(T("system.applyPower"), primary: true);
         btnApplyPower.Location = new Point(x, y);
         btnApplyPower.Click += async (_, _) => await ApplyPowerButtonsAsync();
-        Register(btnApplyPower, anyButtonSupported);
+        Register(btnApplyPower, anyButtonSupported && anyButtonPresent);
         page.Controls.Add(btnApplyPower);
         y += ButtonH + 16;
 
@@ -2884,7 +2942,71 @@ internal sealed class SettingsForm : Form
             y += hidNote.Height + 8;
         }
 
-        // ---- 5. BIOS / USB power checklist (manual, never "verified")
+        // ---- 6. wake from a full shutdown (S5) — v0.7.12
+        // Live case 01.01.2027: the PC did not wake from S5 (it did from sleep/hibernation): Wake on Magic Packet was
+        // on, but "Enable PME" was off (an Intel I211 does not wake from S5 without PME), Wake on Pattern Match was on
+        // and Fast Startup was on. After Enable PME = Enabled, Pattern = Disabled and HiberbootEnabled = 0 WOL from S5
+        // worked. This block shows the S5-relevant settings, explains what is needed (in S5 only WOL wakes the PC —
+        // the dongle's USB HID does not work in S5), has one "Set up wake from S5" button that applies only what is
+        // missing (after a confirmation) and gives the BIOS/power/check recommendations. Nothing is changed
+        // automatically — only the user's click.
+        y = AddSectionTitle(page, x, y, T("system.section.s5"));
+        var s5Hint = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("system.hint.s5"), UiTheme.FontSmall, UiTheme.Muted);
+        y += s5Hint.Height + 8;
+        var s5 = S5WakeRules.Evaluate(snap);
+        var s5Color = (S5ItemState state) => state == S5ItemState.Ok ? UiTheme.Good : state == S5ItemState.NeedsFix ? UiTheme.Bad : UiTheme.Muted;
+        AddInlineLabel(page, x, y, ContentWidth, T("system.s5.womp", BoolText(snap.NicWakeOnMagicPacket, T("system.s5.on"), T("system.s5.off"), T("system.s5.unavailable"))), UiTheme.Font, s5Color(s5.WakeOnMagicPacket));
+        y += 24;
+        AddInlineLabel(page, x, y, ContentWidth, T("system.s5.pme", BoolText(snap.NicEnablePme, T("system.s5.on"), T("system.s5.off"), T("system.s5.unavailable"))), UiTheme.Font, s5Color(s5.EnablePme));
+        y += 24;
+        var s5PmeHint = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("system.s5.pmeHint"), UiTheme.FontSmall, UiTheme.Muted);
+        y += s5PmeHint.Height + 6;
+        AddInlineLabel(page, x, y, ContentWidth, T("system.s5.armed", BoolText(snap.NicWakeArmed, T("system.yes"), T("system.no"), T("system.unknown"))), UiTheme.Font, s5Color(s5.WakeArmed));
+        y += 24;
+        AddInlineLabel(page, x, y, ContentWidth, T("system.s5.fastStartup", BoolText(snap.FastStartupEnabled, T("system.s5.on"), T("system.s5.off"), T("system.unknown"))), UiTheme.Font, s5.FastStartup == S5ItemState.Ok ? UiTheme.Good : s5.FastStartup == S5ItemState.NeedsFix ? UiTheme.Warn : UiTheme.Muted);
+        y += 28;
+        if (snap.NicName != null)
+        {
+            if (snap.NicWakeOnMagicPacket == false)
+            {
+                var btnS5Womp = CreateButton(T("system.s5.enableWomp"), primary: false);
+                btnS5Womp.Location = new Point(x, y);
+                btnS5Womp.Click += async (_, _) => await EnableS5WakeOnMagicPacketAsync();
+                Register(btnS5Womp, true);
+                page.Controls.Add(btnS5Womp);
+                y += ButtonH + 8;
+            }
+
+            if (snap.NicEnablePme == false)
+            {
+                var btnS5Pme = CreateButton(T("system.s5.enablePme"), primary: false);
+                btnS5Pme.Location = new Point(x, y);
+                btnS5Pme.Click += async (_, _) => await EnableS5EnablePmeAsync();
+                Register(btnS5Pme, true);
+                page.Controls.Add(btnS5Pme);
+                y += ButtonH + 8;
+            }
+
+            var btnS5Configure = CreateButton(T("system.s5.configure"), primary: true);
+            btnS5Configure.Location = new Point(x, y);
+            btnS5Configure.Click += async (_, _) => await ConfigureS5WakeAsync();
+            Register(btnS5Configure, true);
+            page.Controls.Add(btnS5Configure);
+            y += ButtonH + 8;
+        }
+
+        var s5Summary = AddWrappedLabel(
+            page,
+            new Point(x, y),
+            ContentWidth,
+            T("system.s5.summary", ReadyText(s5.Status)),
+            UiTheme.FontBold,
+            s5.Status == S5WakeStatus.Ready ? UiTheme.Good : s5.Status == S5WakeStatus.NotReady ? UiTheme.Bad : UiTheme.Warn);
+        y += s5Summary.Height + 6;
+        var s5Recommendations = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("system.s5.recommendations"), UiTheme.FontSmall, UiTheme.Text);
+        y += s5Recommendations.Height + 10;
+
+        // ---- 7. BIOS / USB power checklist (manual, never "verified")
         y = AddSectionTitle(page, x, y, T("system.section.bios"));
         var biosHint = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("system.hint.bios"), UiTheme.FontSmall, UiTheme.Muted);
         y += biosHint.Height + 8;
@@ -2900,9 +3022,27 @@ internal sealed class SettingsForm : Form
     }
 
     private string ActionName(int? value) =>
-        value is >= 0 and <= 3 ? T("system.action." + value.Value.ToString(CultureInfo.InvariantCulture)) : "—";
+        value is >= 0 and <= 4 ? T("system.action." + value.Value.ToString(CultureInfo.InvariantCulture)) : "—";
 
     private string BoolText(bool? value, string on, string off, string unknown) => value switch { true => on, false => off, _ => unknown };
+
+    /// <summary>v0.7.12: the verdict word of the S5 readiness line ("да" / "нет" / "неизвестно").</summary>
+    private string ReadyText(S5WakeStatus status) => status switch
+    {
+        S5WakeStatus.Ready => T("system.s5.readyYes"),
+        S5WakeStatus.NotReady => T("system.s5.readyNo"),
+        _ => T("system.s5.readyUnknown"),
+    };
+
+    /// <summary>v0.7.12: plain display name of one S5 item (confirmation list / summary).</summary>
+    private string S5ItemLabel(S5WakeItem item) => item switch
+    {
+        S5WakeItem.WakeOnMagicPacket => T("system.s5.itemWomp"),
+        S5WakeItem.EnablePme => T("system.s5.itemPme"),
+        S5WakeItem.WakeOnPattern => T("system.s5.itemPattern"),
+        S5WakeItem.FastStartup => T("system.s5.itemFastStartup"),
+        _ => T("system.s5.itemDeviceWake"),
+    };
 
     // ------------------------------------------------------------------ adapters / WOL
 
@@ -4032,9 +4172,12 @@ internal sealed class SettingsForm : Form
 
         var snap = _systemStatus;
         var changes = new List<(string Key, int Value, string Label)>();
-        void Consider(SystemButtonActions actions, ComboBox? ac, ComboBox? dc, string title, string acKey, string dcKey)
+        void Consider(SystemButtonActions actions, bool? present, ComboBox? ac, ComboBox? dc, string title, string acKey, string dcKey)
         {
-            if (!actions.Supported || ac == null || dc == null)
+            // v0.7.12 (addendum 2): apply only to devices that actually exist — powercfg is never called for
+            // an absent sleep button / lid even though Windows keeps the action in the scheme. Addendum 3: presence
+            // unknown (null) is fail-open — the edit is allowed, the service refuses only a known-absent device.
+            if (!actions.Supported || present == false || ac == null || dc == null)
             {
                 return;
             }
@@ -4050,9 +4193,9 @@ internal sealed class SettingsForm : Form
             }
         }
 
-        Consider(snap.PowerButton, _sysPowerAc, _sysPowerDc, T("system.powerButton"), SystemSettingKeys.PowerButtonAc, SystemSettingKeys.PowerButtonDc);
-        Consider(snap.SleepButton, _sysSleepAc, _sysSleepDc, T("system.sleepButton"), SystemSettingKeys.SleepButtonAc, SystemSettingKeys.SleepButtonDc);
-        Consider(snap.LidClose, _sysLidAc, _sysLidDc, T("system.lid"), SystemSettingKeys.LidActionAc, SystemSettingKeys.LidActionDc);
+        Consider(snap.PowerButton, snap.PowerButtonPresent, _sysPowerAc, _sysPowerDc, T("system.powerButton"), SystemSettingKeys.PowerButtonAc, SystemSettingKeys.PowerButtonDc);
+        Consider(snap.SleepButton, snap.SleepButtonPresent, _sysSleepAc, _sysSleepDc, T("system.sleepButton"), SystemSettingKeys.SleepButtonAc, SystemSettingKeys.SleepButtonDc);
+        Consider(snap.LidClose, snap.LidPresent, _sysLidAc, _sysLidDc, T("system.lid"), SystemSettingKeys.LidActionAc, SystemSettingKeys.LidActionDc);
 
         if (changes.Count == 0)
         {
@@ -4204,6 +4347,216 @@ internal sealed class SettingsForm : Form
         }
 
         await ApplySystemChangesAsync(new[] { (SystemSettingKeys.DongleHidWake, 1) });
+    }
+
+    /// <summary>v0.7.12: explicit user action — enable "Wake on Magic Packet" (the dongle wakes the PC with
+    /// a magic packet; without it the PC does not wake from a full shutdown). Confirmation → the allowlisted setting
+    /// nic.wol → read-back. Nothing is changed automatically.</summary>
+    private async Task EnableS5WakeOnMagicPacketAsync()
+    {
+        if (!SystemApplyAllowed || _systemStatus == null || string.IsNullOrEmpty(_systemStatus.NicName) || _systemStatus.NicWakeOnMagicPacket != false)
+        {
+            return;
+        }
+
+        var confirmed = DialogForm.Ask(
+            this,
+            T("dialog.title"),
+            T("system.s5.confirmWomp", _systemStatus.NicDescription ?? _systemStatus.NicName),
+            T("confirm.yes"),
+            T("confirm.cancel"),
+            defaultConfirm: false);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await ApplySystemChangesAsync(new[] { (SystemSettingKeys.NicWol, 1) });
+    }
+
+    /// <summary>v0.7.12: explicit user action — enable "Enable PME" (without PME an Intel NIC does not wake
+    /// the PC from a full shutdown, S5). Confirmation → the allowlisted setting nic.pme → read-back.</summary>
+    private async Task EnableS5EnablePmeAsync()
+    {
+        if (!SystemApplyAllowed || _systemStatus == null || string.IsNullOrEmpty(_systemStatus.NicName) || _systemStatus.NicEnablePme != false)
+        {
+            return;
+        }
+
+        var confirmed = DialogForm.Ask(
+            this,
+            T("dialog.title"),
+            T("system.s5.confirmPme", _systemStatus.NicDescription ?? _systemStatus.NicName),
+            T("confirm.yes"),
+            T("confirm.cancel"),
+            defaultConfirm: false);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await ApplySystemChangesAsync(new[] { (SystemSettingKeys.NicPme, 1) });
+    }
+
+    /// <summary>v0.7.12: "Set up wake from S5" — applies ONLY what is missing (Wake on Magic Packet = on,
+    /// Enable PME = on, Wake on Pattern Match = off, Fast Startup = off, and the adapter allowed to wake when it is
+    /// known to be programmable), after a confirmation that lists the changes. Each step is an allowlisted setting
+    /// verified by read-back; a failed step is reported and does not stop the others. Then the page is refreshed and
+    /// a summary is shown: applied / already set / errors + the fresh readiness verdict. When everything is already
+    /// in place — "already configured". Items whose value could not be determined are not guessed: they are listed
+    /// as unavailable and the readiness stays "unknown".</summary>
+    private async Task ConfigureS5WakeAsync()
+    {
+        if (!SystemApplyAllowed || _systemStatus == null)
+        {
+            return;
+        }
+
+        var snap = _systemStatus;
+        if (string.IsNullOrEmpty(snap.NicName))
+        {
+            DialogForm.ShowMessage(this, T("dialog.title"), T("system.nicNoneHint"), T("dialog.ok"));
+            return;
+        }
+
+        var plan = S5WakeRules.Plan(snap);
+        if (plan.AlreadyDone)
+        {
+            DialogForm.ShowMessage(this, T("dialog.title"), T("system.s5.already"), T("dialog.ok"));
+            return;
+        }
+
+        var lines = new List<string>();
+        if (plan.EnableWakeOnMagicPacket) lines.Add(T("system.s5.changeWomp"));
+        if (plan.EnablePme) lines.Add(T("system.s5.changePme"));
+        if (plan.DisableWakeOnPattern) lines.Add(T("system.s5.changePattern"));
+        if (plan.DisableFastStartup) lines.Add(T("system.s5.changeFastStartup"));
+        if (plan.EnableDeviceWake) lines.Add(T("system.s5.changeDeviceWake"));
+        foreach (var item in plan.Unavailable) lines.Add(T("system.s5.changeUnavailable", S5ItemLabel(item)));
+        if (!plan.HasChanges)
+        {
+            // Nothing can be changed, but some items could not be determined — never claim "already configured".
+            DialogForm.ShowMessage(
+                this,
+                T("dialog.title"),
+                T("system.s5.nothingToChange") + "\n\n" + T("system.s5.unknownItems", string.Join(", ", plan.Unavailable.Select(S5ItemLabel))),
+                T("dialog.ok"));
+            return;
+        }
+
+        var confirmed = DialogForm.Ask(
+            this,
+            T("dialog.title"),
+            T("system.s5.confirm", snap.NicDescription ?? snap.NicName, string.Join("\n", lines)),
+            T("confirm.yes"),
+            T("confirm.cancel"),
+            defaultConfirm: false);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        var steps = new List<(string Key, int Value, string Label)>();
+        if (plan.EnableWakeOnMagicPacket) steps.Add((SystemSettingKeys.NicWol, 1, T("system.s5.itemWomp")));
+        if (plan.EnablePme) steps.Add((SystemSettingKeys.NicPme, 1, T("system.s5.itemPme")));
+        if (plan.DisableWakeOnPattern) steps.Add((SystemSettingKeys.NicWakePattern, 0, T("system.s5.itemPattern")));
+        if (plan.DisableFastStartup) steps.Add((SystemSettingKeys.FastStartupEnabled, 0, T("system.s5.itemFastStartup")));
+        if (plan.EnableDeviceWake) steps.Add((SystemSettingKeys.NicWake, 1, T("system.s5.itemDeviceWake")));
+
+        _busy = true;
+        UpdateEnabledState();
+        var applied = new List<string>();
+        var already = new List<string>();
+        var failed = new List<string>();
+        try
+        {
+            foreach (var (key, value, label) in steps)
+            {
+                var response = await _pipe.ApplySystemSettingAsync(key, value);
+                if (response == null)
+                {
+                    failed.Add(T("error.service_unavailable"));
+                    break;
+                }
+
+                if (response.System != null)
+                {
+                    _systemStatus = response.System;
+                }
+
+                if (response.Ok == true)
+                {
+                    if (response.Detail is "already_enabled" or "already_disabled" or "already_armed")
+                    {
+                        already.Add(label);
+                    }
+                    else
+                    {
+                        applied.Add(label);
+                    }
+
+                    _log.Info($"SETTINGS s5 apply ok key={key} value={value} detail={response.Detail}");
+                }
+                else
+                {
+                    var error = response.Error ?? "internal";
+                    _log.Warn($"SETTINGS s5 apply failed key={key} value={value} error={error} detail={response.Detail}");
+                    failed.Add($"{label} — {TrayAppContext.LocalizeError(_lang, error, response.Detail)}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"SETTINGS s5 configure error: {ex.GetType().Name}: {ex.Message}");
+            failed.Add(T("error.internal"));
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        await RefreshSystemStatusAsync();
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        UpdateStatusUi();
+        var after = S5WakeRules.Evaluate(_systemStatus);
+        var result = T(
+            "system.s5.result",
+            applied.Count > 0 ? string.Join(", ", applied) : T("system.s5.none"),
+            already.Count > 0 ? string.Join(", ", already) : T("system.s5.none"),
+            failed.Count > 0 ? string.Join("; ", failed) : T("system.s5.none"),
+            T("system.s5.summary", ReadyText(after.Status)));
+        DialogForm.ShowMessage(this, T("dialog.title"), result, T("dialog.ok"));
+    }
+
+    /// <summary>v0.7.12: explicit user action — reveal the hidden power-button settings. Windows hides the
+    /// SUB_BUTTONS definitions by default on some builds (Attributes=1, ATTRIB_HIDE), so powercfg shows only
+    /// UIBUTTON_ACTION and the rows stay disabled. The service runs the fixed allowlisted action buttons.unhide
+    /// (powercfg -attributes SUB_BUTTONS &lt;guid&gt; -ATTRIB_HIDE for the five known GUIDs), reads the settings back and
+    /// the tab is rebuilt; the rows can then be changed. Reversible (powercfg ... +ATTRIB_HIDE); never automatic.</summary>
+    private async Task UnhideButtonSettingsAsync()
+    {
+        if (!SystemApplyAllowed || _systemStatus == null || _systemStatus.HiddenButtonSettings.Count == 0)
+        {
+            return;
+        }
+
+        var confirmed = DialogForm.Ask(
+            this,
+            T("dialog.title"),
+            T("system.confirmUnhide"),
+            T("confirm.yes"),
+            T("confirm.cancel"),
+            defaultConfirm: false);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await ApplySystemChangesAsync(new[] { (SystemSettingKeys.ButtonsUnhide, 1) });
     }
 
     /// <summary>Applies allowlisted changes through the service one by one (each verified by read-back), then refreshes the tab.</summary>

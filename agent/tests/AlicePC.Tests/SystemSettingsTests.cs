@@ -110,8 +110,12 @@ Power Scheme GUID: 9935e61f-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Perform
     [Fact]
     public void SystemSettingKeys_Allowlist_RejectsUnknownKeysAndOutOfRangeValues()
     {
-        Assert.Equal(11, SystemSettingKeys.All.Count);
+        Assert.Equal(14, SystemSettingKeys.All.Count);
         Assert.Contains(SystemSettingKeys.NicWakePattern, SystemSettingKeys.All);
+        // v0.7.12: Enable PME, Wake on Magic Packet and the reveal of the hidden button settings.
+        Assert.Contains(SystemSettingKeys.NicPme, SystemSettingKeys.All);
+        Assert.Contains(SystemSettingKeys.NicWol, SystemSettingKeys.All);
+        Assert.Contains(SystemSettingKeys.ButtonsUnhide, SystemSettingKeys.All);
         foreach (var key in SystemSettingKeys.All)
         {
             Assert.True(SystemSettingKeys.IsAllowed(key));
@@ -123,7 +127,19 @@ Power Scheme GUID: 9935e61f-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Perform
             Assert.False(SystemSettingKeys.IsAllowed(bad), $"'{bad}' must not be allowlisted");
         }
 
-        foreach (var key in new[] { SystemSettingKeys.PowerButtonAc, SystemSettingKeys.SleepButtonDc, SystemSettingKeys.LidActionAc, SystemSettingKeys.LidActionDc })
+        // v0.7.12: action 4 = "Turn off the display" — powercfg accepts it for the power and sleep buttons;
+        // the lid action keeps 0..3 (4 is rejected, not clamped to "shut down").
+        foreach (var key in new[] { SystemSettingKeys.PowerButtonAc, SystemSettingKeys.PowerButtonDc, SystemSettingKeys.SleepButtonAc, SystemSettingKeys.SleepButtonDc })
+        {
+            Assert.True(SystemSettingKeys.IsValidValue(key, 0));
+            Assert.True(SystemSettingKeys.IsValidValue(key, 3));
+            Assert.True(SystemSettingKeys.IsValidValue(key, 4));
+            Assert.False(SystemSettingKeys.IsValidValue(key, -1));
+            Assert.False(SystemSettingKeys.IsValidValue(key, 5));
+            Assert.False(SystemSettingKeys.IsValidValue(key, 99));
+        }
+
+        foreach (var key in new[] { SystemSettingKeys.LidActionAc, SystemSettingKeys.LidActionDc })
         {
             Assert.True(SystemSettingKeys.IsValidValue(key, 0));
             Assert.True(SystemSettingKeys.IsValidValue(key, 3));
@@ -156,6 +172,22 @@ Power Scheme GUID: 9935e61f-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Perform
         Assert.False(SystemSettingKeys.IsValidValue(SystemSettingKeys.NicWakePattern, 2));
         Assert.False(SystemSettingKeys.IsValidValue(SystemSettingKeys.NicWakePattern, -1));
         Assert.False(SystemSettingKeys.IsAllowed("nic.wakepattern; calc"));
+
+        // v0.7.12: nic.pme / nic.wol are regular 0/1 toggles; buttons.unhide is enable-only (value 1).
+        foreach (var key in new[] { SystemSettingKeys.NicPme, SystemSettingKeys.NicWol })
+        {
+            Assert.True(SystemSettingKeys.IsValidValue(key, 0));
+            Assert.True(SystemSettingKeys.IsValidValue(key, 1));
+            Assert.False(SystemSettingKeys.IsValidValue(key, 2));
+            Assert.False(SystemSettingKeys.IsValidValue(key, -1));
+        }
+
+        Assert.True(SystemSettingKeys.IsValidValue(SystemSettingKeys.ButtonsUnhide, 1));
+        Assert.False(SystemSettingKeys.IsValidValue(SystemSettingKeys.ButtonsUnhide, 0));
+        Assert.False(SystemSettingKeys.IsValidValue(SystemSettingKeys.ButtonsUnhide, 2));
+        Assert.False(SystemSettingKeys.IsAllowed("buttons.unhide; calc"));
+        Assert.False(SystemSettingKeys.IsAllowed("nic.pme; calc"));
+        Assert.False(SystemSettingKeys.IsAllowed("nic.wol; calc"));
     }
 
     [Fact]
@@ -255,7 +287,8 @@ Power Scheme GUID: 9935e61f-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Perform
         Assert.False(snapshot.ReadOnly);
 
         // The fixed read script is passed as one argument; no user data is embedded in it.
-        Assert.Contains(env.Runner.Commands, c => c.StartsWith("powershell.exe", StringComparison.OrdinalIgnoreCase) && c.Contains(WindowsSystemPowerSettings.PowerCfgReadScript, StringComparison.Ordinal));
+        // v0.7.12 (addendum 3): Windows PowerShell is called by its full System32 path now.
+        Assert.Contains(env.Runner.Commands, c => c.Contains("powershell.exe", StringComparison.OrdinalIgnoreCase) && c.Contains(WindowsSystemPowerSettings.PowerCfgReadScript, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -309,14 +342,15 @@ Power Scheme GUID: 9935e61f-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Perform
         Assert.True(okay.Ok, okay.Error + " " + okay.Detail);
         Assert.Equal(2, okay.Status!.PowerButton.Ac);
         Assert.Equal(1, okay.Status.PowerButton.Dc);
-        Assert.Contains("powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_BUTTONS PBUTTONACTION 2", env.Runner.Commands);
+        // v0.7.12 (addendum 3): the GUID form is primary (SCHEME_CURRENT <SUB_BUTTONS GUID> <setting GUID>).
+        Assert.Contains("powercfg.exe /setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 7648efa3-dd9c-4e3e-b566-50f929386280 2", env.Runner.Commands);
         Assert.Contains("powercfg.exe /setactive SCHEME_CURRENT", env.Runner.Commands);
         Assert.Equal(2, env.Runner.Ac["PBUTTONACTION"]);
 
         var dc = settings.Apply(SystemSettingKeys.PowerButtonDc, 3);
         Assert.True(dc.Ok, dc.Error + " " + dc.Detail);
         Assert.Equal(3, dc.Status!.PowerButton.Dc);
-        Assert.Contains("powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS PBUTTONACTION 3", env.Runner.Commands);
+        Assert.Contains("powercfg.exe /setdcvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 7648efa3-dd9c-4e3e-b566-50f929386280 3", env.Runner.Commands);
 
         // The desktop has no LIDACTION: the key is supported in the allowlist, but Windows does not expose it here.
         env.Runner.CommandsBefore();
@@ -887,6 +921,552 @@ Power Scheme GUID: 9935e61f-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Perform
         Assert.True(response.System.NicWakeOnPattern);
         Assert.Empty(h.System.Applied);
     }
+
+    // ------------------------------------------------------------------ v0.7.12: S5 WOL NIC properties
+
+    [Fact]
+    public void WindowsSettings_ReadsEnablePme_AndDescribesTheNewNicKeys()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+
+        env.NicEnablePmeResult = true;
+        env.NicWolResult = true;
+        var on = env.Create().ReadStatus();
+        Assert.True(on.NicEnablePme);
+        Assert.Equal("1", SystemSettingKeys.Describe(on, SystemSettingKeys.NicPme));
+        Assert.Equal("1", SystemSettingKeys.Describe(on, SystemSettingKeys.NicWol));
+
+        env.NicEnablePmeResult = false;
+        env.NicWolResult = false;
+        var off = env.Create().ReadStatus();
+        Assert.False(off.NicEnablePme);
+        Assert.Equal("0", SystemSettingKeys.Describe(off, SystemSettingKeys.NicPme));
+        Assert.Equal("0", SystemSettingKeys.Describe(off, SystemSettingKeys.NicWol));
+
+        // Not exposed / unreadable → null ("unknown"), never invented.
+        env.NicEnablePmeResult = null;
+        env.NicWolResult = null;
+        var unknownEnv = env.Create().ReadStatus();
+        Assert.Null(unknownEnv.NicEnablePme);
+        Assert.Null(unknownEnv.NicWakeOnMagicPacket);
+        Assert.Equal("unknown", SystemSettingKeys.Describe(unknownEnv, SystemSettingKeys.NicPme));
+        Assert.Equal("unknown", SystemSettingKeys.Describe(unknownEnv, SystemSettingKeys.NicWol));
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_EnablePme_UsesTheSnapshotAdapterAndFixedKeyword_ReadsBack()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        env.NicEnablePmeResult = false; // the live case: Wake on Magic Packet on, Enable PME off → no wake from S5
+        var settings = env.Create();
+
+        var enabled = settings.Apply(SystemSettingKeys.NicPme, 1);
+        Assert.True(enabled.Ok, enabled.Error + " " + enabled.Detail);
+        Assert.True(enabled.Status!.NicEnablePme);
+        var call = Assert.Single(env.Runner.AdvancedSetCalls);
+        Assert.Equal(("Ethernet 2", "EnablePME", 1), call);
+        var command = Assert.Single(env.Runner.Commands, c => c.Contains("Set-NetAdapterAdvancedProperty", StringComparison.Ordinal));
+        Assert.Contains(WindowsSystemPowerSettings.NicWakePatternSetScript, command);
+        Assert.Contains("'Ethernet 2' 'EnablePME' '1'", command);
+
+        // Already enabled: no second PowerShell call.
+        var again = settings.Apply(SystemSettingKeys.NicPme, 1);
+        Assert.True(again.Ok);
+        Assert.Equal("already_enabled", again.Detail);
+        Assert.Single(env.Runner.AdvancedSetCalls);
+
+        // Disable back explicitly (0 is allowed for this property).
+        var disabled = settings.Apply(SystemSettingKeys.NicPme, 0);
+        Assert.True(disabled.Ok, disabled.Error + " " + disabled.Detail);
+        Assert.False(disabled.Status!.NicEnablePme);
+        Assert.Equal(("Ethernet 2", "EnablePME", 0), env.Runner.AdvancedSetCalls[^1]);
+        Assert.Equal("already_disabled", settings.Apply(SystemSettingKeys.NicPme, 0).Detail);
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_WakeOnMagicPacket_UsesTheFixedKeyword_AndReportsFailures()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        env.NicWolResult = false;
+        var settings = env.Create();
+
+        var enabled = settings.Apply(SystemSettingKeys.NicWol, 1);
+        Assert.True(enabled.Ok, enabled.Error + " " + enabled.Detail);
+        Assert.True(enabled.Status!.NicWakeOnMagicPacket);
+        Assert.Equal(("Ethernet 2", "*WakeOnMagicPacket", 1), Assert.Single(env.Runner.AdvancedSetCalls));
+        Assert.Contains("'Ethernet 2' '*WakeOnMagicPacket' '1'", Assert.Single(env.Runner.Commands, c => c.Contains("Set-NetAdapterAdvancedProperty", StringComparison.Ordinal)));
+        Assert.Equal("already_enabled", settings.Apply(SystemSettingKeys.NicWol, 1).Detail);
+
+        // Not exposed → not_supported, nothing is sent.
+        env.NicWolResult = null;
+        env.Runner.AdvancedSetCalls.Clear();
+        var unsupported = env.Create().Apply(SystemSettingKeys.NicWol, 1);
+        Assert.False(unsupported.Ok);
+        Assert.Equal("not_supported", unsupported.Error);
+        Assert.Empty(env.Runner.AdvancedSetCalls);
+
+        // PowerShell failed → set_failed; read-back unchanged → readback_failed.
+        env.NicWolResult = false;
+        env.Runner.FailSetAdvanced = true;
+        Assert.Equal("set_failed", env.Create().Apply(SystemSettingKeys.NicWol, 1).Error);
+        env.Runner.FailSetAdvanced = false;
+        env.Runner.IgnoreSetAdvanced = true;
+        Assert.Equal("readback_failed", env.Create().Apply(SystemSettingKeys.NicWol, 1).Error);
+        env.Runner.IgnoreSetAdvanced = false;
+
+        // No NIC → no_nic.
+        env.Adapters = Array.Empty<AdapterInfo>();
+        Assert.Equal("no_nic", env.Create().Apply(SystemSettingKeys.NicWol, 1).Error);
+        Assert.Equal("no_nic", env.Create().Apply(SystemSettingKeys.NicPme, 1).Error);
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_EnablePme_RejectsInjectedAdapterNames_AndReadOnlyRefuses()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet'; calc.exe; '", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        env.NicEnablePmeResult = false;
+        var result = env.Create().Apply(SystemSettingKeys.NicPme, 1);
+        Assert.True(result.Ok, result.Error + " " + result.Detail);
+        var command = Assert.Single(env.Runner.Commands, c => c.Contains("Set-NetAdapterAdvancedProperty", StringComparison.Ordinal));
+        Assert.EndsWith(WindowsSystemPowerSettings.NicWakePatternSetScript + " 'Ethernet''; calc.exe; ''' 'EnablePME' '1'", command);
+
+        env.NicEnablePmeResult = false;
+        var readOnly = new ReadOnlySystemPowerSettings(env.Create());
+        var refused = readOnly.Apply(SystemSettingKeys.NicPme, 1);
+        Assert.False(refused.Ok);
+        Assert.Equal("read_only", refused.Error);
+    }
+
+    // ------------------------------------------------------------------ v0.7.12: hidden button settings
+
+    [Fact]
+    public void WindowsSettings_HiddenButtonSettings_AreReadFromTheRegistryAttributesBit0()
+    {
+        var env = new FakeSystemEnvironment();
+        var baseKey = WindowsSystemPowerSettings.PowerSettingsKey + "\\" + WindowsSystemPowerSettings.SubButtonsGroupGuid;
+        // The real 26H2 state: all five SUB_BUTTONS definitions hidden (Attributes=1).
+        foreach (var guid in WindowsSystemPowerSettings.ButtonActionSettingGuids)
+        {
+            env.Registry.Set(baseKey + "\\" + guid, "Attributes", 1);
+        }
+
+        var hidden = env.Create().ReadStatus();
+        Assert.Equal(WindowsSystemPowerSettings.ButtonActionSettingGuids.Count, hidden.HiddenButtonSettings.Count);
+        Assert.Equal("hidden(5)", SystemSettingKeys.Describe(hidden, SystemSettingKeys.ButtonsUnhide));
+
+        // Attributes=0 (or the definition missing) is not hidden; other attribute bits do not count as ATTRIB_HIDE.
+        env.Registry.Set(baseKey + "\\" + WindowsSystemPowerSettings.ButtonActionSettingGuids[0], "Attributes", 0);
+        env.Registry.Set(baseKey + "\\" + WindowsSystemPowerSettings.ButtonActionSettingGuids[1], "Attributes", 2);
+        var partial = env.Create().ReadStatus();
+        Assert.Equal(3, partial.HiddenButtonSettings.Count);
+        Assert.DoesNotContain(WindowsSystemPowerSettings.ButtonActionSettingGuids[0], partial.HiddenButtonSettings);
+        Assert.DoesNotContain(WindowsSystemPowerSettings.ButtonActionSettingGuids[1], partial.HiddenButtonSettings);
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_ButtonsUnhide_RunsTheFixedPowerCfgForEachHiddenGuid_AndReadsBack()
+    {
+        var env = new FakeSystemEnvironment();
+        var baseKey = WindowsSystemPowerSettings.PowerSettingsKey + "\\" + WindowsSystemPowerSettings.SubButtonsGroupGuid;
+        foreach (var guid in WindowsSystemPowerSettings.ButtonActionSettingGuids)
+        {
+            env.Registry.Set(baseKey + "\\" + guid, "Attributes", 1);
+        }
+
+        var settings = env.Create();
+        var result = settings.Apply(SystemSettingKeys.ButtonsUnhide, 1);
+        Assert.True(result.Ok, result.Error + " " + result.Detail);
+        Assert.Empty(result.Status!.HiddenButtonSettings);
+        // One fixed powercfg -attributes SUB_BUTTONS <guid> -ATTRIB_HIDE per known GUID — no arbitrary arguments.
+        Assert.Equal(WindowsSystemPowerSettings.ButtonActionSettingGuids.Count, env.Runner.UnhideCalls.Count);
+        for (var i = 0; i < WindowsSystemPowerSettings.ButtonActionSettingGuids.Count; i++)
+        {
+            Assert.Equal("powercfg.exe -attributes SUB_BUTTONS " + WindowsSystemPowerSettings.ButtonActionSettingGuids[i] + " -ATTRIB_HIDE", env.Runner.UnhideCalls[i]);
+        }
+
+        // Already shown: success without any command.
+        var again = settings.Apply(SystemSettingKeys.ButtonsUnhide, 1);
+        Assert.True(again.Ok);
+        Assert.Equal("already_shown", again.Detail);
+        Assert.Equal(WindowsSystemPowerSettings.ButtonActionSettingGuids.Count, env.Runner.UnhideCalls.Count);
+
+        // v0.7.12 (addendum 3): powercfg failed → registry fallback clears Attributes bit 0 (other bits
+        // are kept), the read-back confirms.
+        env.Registry.Set(baseKey + "\\" + WindowsSystemPowerSettings.ButtonActionSettingGuids[0], "Attributes", 0x11);
+        env.Runner.FailUnhide = true;
+        var fallback = settings.Apply(SystemSettingKeys.ButtonsUnhide, 1);
+        Assert.True(fallback.Ok, fallback.Error + " " + fallback.Detail);
+        Assert.Empty(fallback.Status!.HiddenButtonSettings);
+        Assert.Equal(0x10, env.Registry.Get(baseKey + "\\" + WindowsSystemPowerSettings.ButtonActionSettingGuids[0], "Attributes"));
+        env.Runner.FailUnhide = false;
+
+        // powercfg failed AND the registry write failed → powercfg_failed (honest error, nothing changed).
+        env.Registry.Set(baseKey + "\\" + WindowsSystemPowerSettings.ButtonActionSettingGuids[0], "Attributes", 1);
+        env.Runner.FailUnhide = true;
+        env.Registry.FailWrites = true;
+        var failed = settings.Apply(SystemSettingKeys.ButtonsUnhide, 1);
+        Assert.False(failed.Ok);
+        Assert.Equal("powercfg_failed", failed.Error);
+        env.Registry.FailWrites = false;
+        env.Runner.FailUnhide = false;
+    }
+
+    // ------------------------------------------------------------------ v0.7.12: button devices / aliases / action 4
+
+    [Fact]
+    public void PowerCfgParser_ParsesTheReal26H2Format_WithSbuttonAction_AndAction4()
+    {
+        // Real format after the button definitions were un-hidden (Windows 10 Enterprise 26H2, 01.01.2027):
+        // LIDACTION, PBUTTONACTION, SHUTDOWN, SBUTTONACTION, LIDOPENWAKE + UIBUTTON_ACTION; actions 0..4.
+        const string real = """
+GUID схемы питания: 381b4222-f694-41f0-9685-ff5bb260df2e  (Сбалансированная)
+  GUID подгруппы: 4f971e89-eebd-4455-a8de-9e59040e7347  (Кнопки питания и крышка)
+    GUID настройки питания: 5ca83367-6e45-459f-a27b-476b1d01c936  (Действие при закрытии крышки)
+      Псевдоним GUID: LIDACTION
+      Текущий индекс настройки питания от сети: 0x00000001
+      Текущий индекс настройки питания от батарей: 0x00000001
+    GUID настройки питания: 7648efa3-dd9c-4e3e-b566-50f929386280  (Действие кнопки питания)
+      Псевдоним GUID: PBUTTONACTION
+      Текущий индекс настройки питания от сети: 0x00000002
+      Текущий индекс настройки питания от батарей: 0x00000003
+    GUID настройки питания: 96996bc0-ad50-47ec-923b-6f41874dd9eb  (Действие кнопки сна)
+      Псевдоним GUID: SBUTTONACTION
+      Текущий индекс настройки питания от сети: 0x00000002
+      Текущий индекс настройки питания от батарей: 0x00000001
+    GUID настройки питания: 99ff10e7-23b1-4c07-a9d1-5c3206d741b4  (Действие кнопки питания в меню «Пуск»)
+      Псевдоним GUID: UIBUTTON_ACTION
+      Текущий индекс настройки питания от сети: 0x00000004
+      Текущий индекс настройки питания от батарей: 0x00000004
+""";
+        var parsed = PowerCfgParser.ParseButtons(real);
+        Assert.True(parsed.Power.Supported);
+        Assert.Equal(2, parsed.Power.Ac); // hibernate on AC
+        Assert.Equal(3, parsed.Power.Dc); // shut down on battery
+        Assert.True(parsed.Sleep.Supported);
+        Assert.Equal(2, parsed.Sleep.Ac);
+        Assert.Equal(1, parsed.Sleep.Dc);
+        Assert.True(parsed.Lid.Supported);
+        Assert.Equal(1, parsed.Lid.Ac);
+        Assert.Equal(1, parsed.Lid.Dc);
+
+        // Action 4 ("Turn off the display") is parsed as 4, not confused with "shut down".
+        var off = PowerCfgParser.ParseButtons("    Псевдоним GUID: SBUTTONACTION\n      Текущий индекс настройки питания от сети: 0x00000004\n      Текущий индекс настройки питания от батарей: 0x00000004\n");
+        Assert.Equal(4, off.Sleep.Ac);
+        Assert.Equal(4, off.Sleep.Dc);
+
+        // The old alias still works (previous builds printed SLEEPBUTTONACTION); SBUTTONACTION is not confused with
+        // PBUTTONACTION (it does not contain that token) nor with UIBUTTON_ACTION.
+        var both = PowerCfgParser.ParseButtons(ButtonsRu);
+        Assert.Equal(1, both.Sleep.Ac);
+        Assert.Equal(2, both.Power.Ac);
+
+        // Only UIBUTTON_ACTION (hidden definitions): nothing invented.
+        var onlyUi = PowerCfgParser.ParseButtons("      Псевдоним GUID: UIBUTTON_ACTION\n      Текущий индекс настройки питания от сети: 0x00000004\n");
+        Assert.False(onlyUi.Power.Supported);
+        Assert.False(onlyUi.Sleep.Supported);
+        Assert.False(onlyUi.Lid.Supported);
+    }
+
+    [Fact]
+    public void WindowsSettings_ReadsAcpiButtonDevicePresence_AndApplyRefusesAbsentDevices()
+    {
+        var env = new FakeSystemEnvironment();
+        // The real desktop: only ACPI\PNP0C0C (power button) exists; no PNP0C0E (sleep button), no PNP0C0D (lid).
+        env.ButtonDevices = new[] { "ACPI\\PNP0C0C\\2&daba3ff&0" };
+        env.Runner.Ac["PBUTTONACTION"] = 2;
+        env.Runner.Ac["SLEEPBUTTONACTION"] = 2;
+        env.Runner.Ac["LIDACTION"] = 1;
+        var settings = env.Create();
+        var snapshot = settings.ReadStatus();
+        Assert.True(snapshot.PowerButtonPresent);
+        Assert.False(snapshot.SleepButtonPresent);
+        Assert.False(snapshot.LidPresent);
+        // Windows still reports the actions in the scheme even though the devices are absent.
+        Assert.True(snapshot.SleepButton.Supported);
+        Assert.True(snapshot.LidClose.Supported);
+
+        // The power button (present) can be changed; the absent sleep button and lid are refused before any powercfg
+        // call (the service validates the device presence itself — the pipe/UI cannot bypass it).
+        var power = settings.Apply(SystemSettingKeys.PowerButtonAc, 3);
+        Assert.True(power.Ok, power.Error + " " + power.Detail);
+        Assert.Equal(3, power.Status!.PowerButton.Ac);
+
+        var sleep = settings.Apply(SystemSettingKeys.SleepButtonAc, 3);
+        Assert.False(sleep.Ok);
+        Assert.Equal("device_not_present", sleep.Error);
+        Assert.DoesNotContain(env.Runner.Commands, c => c.Contains("SLEEPBUTTONACTION", StringComparison.Ordinal));
+        var lid = settings.Apply(SystemSettingKeys.LidActionAc, 3);
+        Assert.False(lid.Ok);
+        Assert.Equal("device_not_present", lid.Error);
+        Assert.DoesNotContain(env.Runner.Commands, c => c.Contains("LIDACTION", StringComparison.Ordinal));
+
+        // All three present (a laptop): everything is editable.
+        env.ButtonDevices = new[] { "ACPI\\PNP0C0C\\2&daba3ff&0", "ACPI\\PNP0C0E\\2&daba3ff&0", "ACPI\\PNP0C0D\\2&daba3ff&0" };
+        var laptop = env.Create().ReadStatus();
+        Assert.True(laptop.PowerButtonPresent);
+        Assert.True(laptop.SleepButtonPresent);
+        Assert.True(laptop.LidPresent);
+        Assert.True(env.Create().Apply(SystemSettingKeys.SleepButtonAc, 3).Ok);
+        Assert.True(env.Create().Apply(SystemSettingKeys.LidActionAc, 2).Ok);
+
+        // Detection failed (WMI unavailable): presence is "unknown", not "present" and not "absent". v0.7.12
+        // (addendum 3): unknown is fail-open — the edit is allowed (the UI shows the hint), only a known-absent device
+        // is refused.
+        env.ButtonDevices = null;
+        var unknown = env.Create().ReadStatus();
+        Assert.Null(unknown.PowerButtonPresent);
+        Assert.Null(unknown.SleepButtonPresent);
+        Assert.Null(unknown.LidPresent);
+        Assert.True(env.Create().Apply(SystemSettingKeys.PowerButtonAc, 2).Ok);
+        Assert.False(env.Create().ReadStatus().PowerButton.Ac != 2 ? true : false);
+
+        // Pure helper on PnP ids (case-insensitive; a foreign id does not match).
+        Assert.True(WindowsSystemPowerSettings.HasButtonDevice(new[] { "ACPI\\PNP0C0C\\2&daba3ff&0" }, "PNP0C0C"));
+        Assert.True(WindowsSystemPowerSettings.HasButtonDevice(new[] { "acpi\\pnp0c0e\\x" }, "PNP0C0E"));
+        Assert.False(WindowsSystemPowerSettings.HasButtonDevice(new[] { "ACPI\\PNP0C0C\\x" }, "PNP0C0D"));
+        Assert.False(WindowsSystemPowerSettings.HasButtonDevice(Array.Empty<string>(), "PNP0C0C"));
+        Assert.Null(WindowsSystemPowerSettings.HasButtonDevice(null, "PNP0C0C"));
+    }
+
+    // ------------------------------------------------------------------ v0.7.12 (addendum 3): Win10/11 compatibility
+
+    [Fact]
+    public void PowerCfgParser_GuidFirst_WithoutAliases_AndSchemeGuid()
+    {
+        // GUID-only output (no alias lines at all — a build/locale where the aliases differ): the settings are still
+        // identified by their GUIDs; the scheme GUID is the first GUID in the text.
+        const string guidOnly = """
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+  Subgroup GUID: 4f971e89-eebd-4455-a8de-9e59040e7347
+    Power Setting GUID: 7648efa3-dd9c-4e3e-b566-50f929386280
+      Current AC Power Setting Index: 0x00000004
+      Current DC Power Setting Index: 0x00000003
+    Power Setting GUID: 96996bc0-ad50-47ec-923b-6f41874dd9eb
+      Current AC Power Setting Index: 0x00000001
+      Current DC Power Setting Index: 0x00000000
+    Power Setting GUID: 5ca83367-6e45-459f-a27b-476b1d01c936
+      Current AC Power Setting Index: 0x00000002
+      Current DC Power Setting Index: 0x00000002
+""";
+        var parsed = PowerCfgParser.ParseButtons(guidOnly);
+        Assert.True(parsed.Power.Supported);
+        Assert.Equal(4, parsed.Power.Ac); // "Turn off the display"
+        Assert.Equal(3, parsed.Power.Dc);
+        Assert.True(parsed.Sleep.Supported);
+        Assert.Equal(1, parsed.Sleep.Ac);
+        Assert.Equal(0, parsed.Sleep.Dc);
+        Assert.True(parsed.Lid.Supported);
+        Assert.Equal(2, parsed.Lid.Ac);
+        Assert.Equal(2, parsed.Lid.Dc);
+        Assert.Equal("381b4222-f694-41f0-9685-ff5bb260df2e", PowerCfgParser.TryGetSchemeGuid(guidOnly));
+        Assert.Null(PowerCfgParser.TryGetSchemeGuid("no guid here"));
+        Assert.Null(PowerCfgParser.TryGetSchemeGuid(null));
+    }
+
+    [Fact]
+    public void WindowsSettings_ReadsTheButtonActionsFromTheRegistry_WhenQTextHasNoButtons()
+    {
+        var env = new FakeSystemEnvironment();
+        const string scheme = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        var optionsKey = WindowsSystemPowerSettings.PowerKey + "\\User\\PowerSchemes";
+        var schemeKey = optionsKey + "\\" + scheme + "\\" + WindowsSystemPowerSettings.SubButtonsGroupGuid;
+        // The active scheme stores the button actions in the registry (visible even while the settings are hidden).
+        env.Registry.Set(schemeKey + "\\" + PowerCfgParser.PowerButtonSettingGuid, "ACSettingIndex", 2);
+        env.Registry.Set(schemeKey + "\\" + PowerCfgParser.PowerButtonSettingGuid, "DCSettingIndex", 3);
+        env.Registry.Set(schemeKey + "\\" + PowerCfgParser.SleepButtonSettingGuid, "ACSettingIndex", 1);
+        env.Registry.Set(schemeKey + "\\" + PowerCfgParser.SleepButtonSettingGuid, "DCSettingIndex", 0);
+        env.Registry.Set(schemeKey + "\\" + PowerCfgParser.LidSettingGuid, "ACSettingIndex", 1);
+        env.Registry.Set(schemeKey + "\\" + PowerCfgParser.LidSettingGuid, "DCSettingIndex", 1);
+        env.Registry.SetString(optionsKey, "ActivePowerScheme", scheme);
+
+        // /q contains no button blocks at all (hidden settings / aliases missing) but the scheme GUID header.
+        env.Runner.QOverride = "Power Scheme GUID: " + scheme + "  (Balanced)\\n  Subgroup GUID: 4f971e89-eebd-4455-a8de-9e59040e7347\\n";
+        var snapshot = env.Create().ReadStatus();
+        Assert.Equal(2, snapshot.PowerButton.Ac);
+        Assert.Equal(3, snapshot.PowerButton.Dc);
+        Assert.Equal(1, snapshot.SleepButton.Ac);
+        Assert.Equal(0, snapshot.SleepButton.Dc);
+        Assert.Equal(1, snapshot.LidClose.Ac);
+        Assert.Equal(1, snapshot.LidClose.Dc);
+
+        // /q without any GUID → the ActivePowerScheme value of the registry gives the scheme.
+        env.Runner.QOverride = "no scheme guid here";
+        var fromActiveScheme = env.Create().ReadStatus();
+        Assert.Equal(2, fromActiveScheme.PowerButton.Ac);
+        Assert.Equal(3, fromActiveScheme.PowerButton.Dc);
+    }
+
+    [Fact]
+    public void WindowsSettings_Hibernation_FallsBackToTheRegistryAndHiberfil_WhenPowercfgATextIsNotRecognized()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Registry.Remove(WindowsSystemPowerSettings.PowerKey, "HibernateEnabled");
+        env.Runner.AOverride = "Ein lokalisierter Text ohne die erwarteten Schlüsselwörter";
+        env.HiberfilExists = true;
+        var withFile = env.Create().ReadStatus();
+        Assert.Null(withFile.HibernateAvailable); // unrecognized text → unknown, not "not available"
+        Assert.True(withFile.HibernateEnabled);    // hiberfil.sys exists → hibernation is on
+
+        env.HiberfilExists = false;
+        var unknown = env.Create().ReadStatus();
+        Assert.Null(unknown.HibernateAvailable);
+        Assert.Null(unknown.HibernateEnabled);     // no registry, no file, unrecognized /a → unknown (not false)
+
+        // A recognized /a text is still used as before (registry absent, no file).
+        env.Runner.AOverride = null;
+        env.Runner.HibernateAvailable = false;
+        var unavailable = env.Create().ReadStatus();
+        Assert.False(unavailable.HibernateAvailable);
+        Assert.False(unavailable.HibernateEnabled);
+    }
+
+    [Fact]
+    public void WindowsSettings_WakeArmed_FallsBackToWmiMSPowerDeviceWakeEnable_WhenTheNameDoesNotMatch()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        // wake_armed does not list the adapter (e.g. a localized name) → the WMI answer is used.
+        env.NicWakeArmedWmiResult = true;
+        Assert.True(env.Create().ReadStatus().NicWakeArmed);
+        env.NicWakeArmedWmiResult = false;
+        Assert.False(env.Create().ReadStatus().NicWakeArmed);
+        env.NicWakeArmedWmiResult = null;
+        Assert.False(env.Create().ReadStatus().NicWakeArmed);
+        // The name-based match still wins (the fallback is not needed).
+        env.Runner.Armed.Add("Intel(R) I211 Gigabit Network Connection");
+        env.NicWakeArmedWmiResult = false;
+        Assert.True(env.Create().ReadStatus().NicWakeArmed);
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_UsesTheActualNicKeywordVariants()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        // Driver variants: unstarred "WakeOnMagicPacket" and "*EnablePME".
+        env.NicWolResult = false;
+        env.NicWolKeyword = "WakeOnMagicPacket";
+        env.NicEnablePmeResult = false;
+        env.NicEnablePmeKeyword = "*EnablePME";
+        var settings = env.Create();
+        var wol = settings.Apply(SystemSettingKeys.NicWol, 1);
+        Assert.True(wol.Ok, wol.Error + " " + wol.Detail);
+        Assert.Equal("WakeOnMagicPacket", wol.Status!.NicWakeOnMagicPacketKeyword);
+        Assert.Contains("'Ethernet 2' 'WakeOnMagicPacket' '1'", Assert.Single(env.Runner.Commands, c => c.Contains("Set-NetAdapterAdvancedProperty", StringComparison.Ordinal)));
+        var pme = settings.Apply(SystemSettingKeys.NicPme, 1);
+        Assert.True(pme.Ok, pme.Error + " " + pme.Detail);
+        Assert.Equal("*EnablePME", pme.Status!.NicEnablePmeKeyword);
+        Assert.Contains("'Ethernet 2' '*EnablePME' '1'", Assert.Single(env.Runner.Commands, c => c.Contains("Set-NetAdapterAdvancedProperty", StringComparison.Ordinal) && c.Contains("*EnablePME", StringComparison.Ordinal)));
+
+        // The keyword normalizers only accept the known spellings; anything else falls back to the fixed default.
+        Assert.Equal("*EnablePME", WindowsSystemPowerSettings.NormalizeEnablePmeKeyword("*EnablePME"));
+        Assert.Equal("PMEEnable", WindowsSystemPowerSettings.NormalizeEnablePmeKeyword("pmeenable"));
+        Assert.Equal("EnablePME", WindowsSystemPowerSettings.NormalizeEnablePmeKeyword("EnablePME; calc"));
+        Assert.Equal("WakeOnMagicPacket", WindowsSystemPowerSettings.NormalizeWakeOnMagicPacketKeyword("WakeOnMagicPacket"));
+        Assert.Equal("*WakeOnMagicPacket", WindowsSystemPowerSettings.NormalizeWakeOnMagicPacketKeyword("evil"));
+    }
+
+    [Fact]
+    public void WindowsSettings_ReadsNicPropertiesFromTheAdapterClassRegistry_WhenCimIsUnavailable()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        const string classKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
+        // The adapter instance 0001 with DriverDesc == the description; the values are by keyword (REG_SZ and DWORD).
+        env.Registry.SetString(classKey + "\\0001", "DriverDesc", "Intel(R) I211 Gigabit Network Connection");
+        env.Registry.SetString(classKey + "\\0001", "*WakeOnMagicPacket", "1");
+        env.Registry.Set(classKey + "\\0001", "EnablePME", 0);
+        env.Registry.SetString(classKey + "\\0001", "WakeOnPattern", "0");
+        // CIM unavailable (no keyword found there) → the class registry fallback answers.
+        var settings = new WindowsSystemPowerSettings(
+            runner: env.Runner,
+            registry: env.Registry,
+            detectAdapters: () => env.Adapters,
+            detectDongleHid: () => Array.Empty<(string, string)>(),
+            detectButtonDevices: () => Array.Empty<string>(),
+            readNicWakeArmedWmi: _ => null,
+            readNicAdvancedCim: (_, _) => (null, false),
+            hiberfilExists: () => false);
+        var snapshot = settings.ReadStatus();
+        Assert.True(snapshot.NicWakeOnMagicPacket);
+        Assert.Equal("*WakeOnMagicPacket", snapshot.NicWakeOnMagicPacketKeyword);
+        Assert.False(snapshot.NicEnablePme);
+        Assert.Equal("EnablePME", snapshot.NicEnablePmeKeyword);
+        Assert.False(snapshot.NicWakeOnPattern);
+        Assert.Equal("WakeOnPattern", snapshot.NicWakeOnPatternKeyword);
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_WakeOnMagicPacket_PowerShellFails_WritesTheClassRegistryAndRestartsTheAdapter()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Adapters = new[] { new AdapterInfo("Ethernet 2", "Intel(R) I211 Gigabit Network Connection", "02A1B2C3D4E5", true, "Ethernet") };
+        const string classKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\0001";
+        env.Registry.SetString(classKey, "DriverDesc", "Intel(R) I211 Gigabit Network Connection");
+        env.Registry.SetString(classKey, "*WakeOnMagicPacket", "0"); // REG_SZ is the real type for this property
+        env.Runner.FailSetAdvanced = true; // Set-NetAdapterAdvancedProperty fails (PowerShell unavailable)
+        var settings = new WindowsSystemPowerSettings(
+            runner: env.Runner,
+            registry: env.Registry,
+            detectAdapters: () => env.Adapters,
+            detectDongleHid: () => Array.Empty<(string, string)>(),
+            detectButtonDevices: () => Array.Empty<string>(),
+            readNicWakeArmedWmi: _ => null,
+            readNicAdvancedCim: (_, _) => (null, false),
+            hiberfilExists: () => false);
+
+        var result = settings.Apply(SystemSettingKeys.NicWol, 1);
+        Assert.True(result.Ok, result.Error + " " + result.Detail);
+        Assert.True(result.Status!.NicWakeOnMagicPacket);
+        Assert.EndsWith("(registry fallback)", result.Detail);
+        // The value type is preserved (REG_SZ), the adapter was restarted with the fixed netsh arguments, then read back.
+        Assert.Equal("1", env.Registry.GetString(classKey, "*WakeOnMagicPacket"));
+        Assert.Contains(env.Runner.NetshCalls, c => c.Contains("name=Ethernet 2 admin=disable", StringComparison.Ordinal));
+        Assert.Contains(env.Runner.NetshCalls, c => c.Contains("name=Ethernet 2 admin=enable", StringComparison.Ordinal));
+
+        // Without a class key/value the fallback cannot write → an honest set_failed (the UI text points to Device Manager).
+        var env2 = new FakeSystemEnvironment();
+        env2.Adapters = env.Adapters;
+        env2.NicWolResult = false;
+        env2.Runner.FailSetAdvanced = true;
+        Assert.Equal("set_failed", env2.Create().Apply(SystemSettingKeys.NicWol, 1).Error);
+    }
+
+    [Fact]
+    public void WindowsSettings_Apply_ButtonActions_UsesTheGuidForm_AndFallsBackToTheAlias()
+    {
+        var env = new FakeSystemEnvironment();
+        env.Registry.Set(WindowsSystemPowerSettings.PowerKey, "HibernateEnabled", 1);
+        env.Runner.Ac["PBUTTONACTION"] = 1;
+        env.Runner.Dc["PBUTTONACTION"] = 1;
+        var settings = env.Create();
+
+        // Primary: powercfg /setacvalueindex SCHEME_CURRENT 4f971e89-... 7648efa3-... 2 (GUID form; the aliases differ
+        // between builds, the GUIDs do not).
+        var ok = settings.Apply(SystemSettingKeys.PowerButtonAc, 2);
+        Assert.True(ok.Ok, ok.Error + " " + ok.Detail);
+        Assert.Equal(2, ok.Status!.PowerButton.Ac);
+        var set = Assert.Single(env.Runner.Commands, c => c.Contains("/setacvalueindex", StringComparison.Ordinal));
+        Assert.Contains("/setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 7648efa3-dd9c-4e3e-b566-50f929386280 2", set);
+        Assert.DoesNotContain("SUB_BUTTONS", set);
+
+        // A build that rejects the GUID form (value 4 = "Turn off the display") → retry with the alias form
+        // (SUB_BUTTONS PBUTTONACTION), then read back.
+        env.Runner.FailGuidButtonSet = true;
+        var countBefore = env.Runner.Commands.Count;
+        var fallback = settings.Apply(SystemSettingKeys.PowerButtonAc, 4);
+        Assert.True(fallback.Ok, fallback.Error + " " + fallback.Detail);
+        Assert.Equal(4, fallback.Status!.PowerButton.Ac);
+        var sets = env.Runner.Commands.Skip(countBefore).Where(c => c.Contains("/setacvalueindex", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, sets.Count);
+        Assert.Contains("4f971e89-eebd-4455-a8de-9e59040e7347 7648efa3-dd9c-4e3e-b566-50f929386280 4", sets[0]);
+        Assert.Contains("SUB_BUTTONS PBUTTONACTION 4", sets[1]);
+        env.Runner.FailGuidButtonSet = false;
+    }
 }
 
 /// <summary>In-memory environment for WindowsSystemPowerSettings tests: fake command runner + registry + WMI delegates.</summary>
@@ -901,11 +1481,42 @@ internal sealed class FakeSystemEnvironment
     public bool? NicWakePatternResult { get; set; } = true;
     /// <summary>Registry keyword reported for Wake on Pattern Match (Intel: "*WakeOnPattern").</summary>
     public string? NicWakePatternKeyword { get; set; } = "*WakeOnPattern";
+    /// <summary>v0.7.12: fake value of the NIC "Enable PME" advanced property (Intel: EnablePME).</summary>
+    public bool? NicEnablePmeResult { get; set; }
+    /// <summary>v0.7.12 (addendum 2): ACPI device ids seen by the button-device detector (PNP0C0C power
+    /// button, PNP0C0E sleep button, PNP0C0D lid). Default: all three present; a desktop has only PNP0C0C; null =
+    /// detection failed (presence unknown).</summary>
+    public IReadOnlyList<string>? ButtonDevices { get; set; } = new[] { "ACPI\\PNP0C0C\\2&daba3ff&0", "ACPI\\PNP0C0E\\2&daba3ff&0", "ACPI\\PNP0C0D\\2&daba3ff&0" };
+    /// <summary>v0.7.12 (addendum 3): the keyword variant reported for Wake on Magic Packet / Enable PME
+    /// (defaults: "*WakeOnMagicPacket" / "EnablePME"); e.g. "WakeOnMagicPacket" or "*EnablePME" on some drivers.</summary>
+    public string? NicWolKeyword { get; set; }
+    public string? NicEnablePmeKeyword { get; set; }
+    /// <summary>v0.7.12 (addendum 3): the root\wmi MSPower_DeviceWakeEnable fallback answer for the NIC.</summary>
+    public bool? NicWakeArmedWmiResult { get; set; }
+    /// <summary>v0.7.12 (addendum 3): whether hiberfil.sys exists (the second hibernation source).</summary>
+    public bool HiberfilExists { get; set; }
 
     public FakeSystemEnvironment()
     {
         Runner.Registry = Registry;
-        Runner.OnSetAdvanced = (_, _, value) => NicWakePatternResult = value != 0;
+        // v0.7.12: the fake Set-NetAdapterAdvancedProperty callback is keyword-aware now — EnablePME and
+        // *WakeOnMagicPacket are changed by the same fixed script as *WakeOnPattern.
+        Runner.OnSetAdvanced = (_, keyword, value) =>
+        {
+            // v0.7.12 (addendum 3): the driver keyword variants are recognised by the fake as well.
+            if (keyword.Equals("EnablePME", StringComparison.OrdinalIgnoreCase) || keyword.Equals("*EnablePME", StringComparison.OrdinalIgnoreCase) || keyword.Equals("PMEEnable", StringComparison.OrdinalIgnoreCase))
+            {
+                NicEnablePmeResult = value != 0;
+            }
+            else if (keyword.Equals("*WakeOnMagicPacket", StringComparison.OrdinalIgnoreCase) || keyword.Equals("WakeOnMagicPacket", StringComparison.OrdinalIgnoreCase))
+            {
+                NicWolResult = value != 0;
+            }
+            else
+            {
+                NicWakePatternResult = value != 0;
+            }
+        };
         Registry.Set(WindowsSystemPowerSettings.PowerKey, "HibernateEnabled", 1);
         Registry.Set(WindowsSystemPowerSettings.SessionPowerKey, "HiberbootEnabled", 1);
     }
@@ -915,23 +1526,81 @@ internal sealed class FakeSystemEnvironment
         registry: Registry,
         detectAdapters: () => Adapters,
         detectDongleHid: () => DongleHid,
-        readNicWol: _ => NicWolResult,
-        readNicWakePattern: _ => (NicWakePatternResult, NicWakePatternResult == null ? null : NicWakePatternKeyword));
+        detectButtonDevices: () => ButtonDevices,
+        readNicWol: _ => (NicWolResult, NicWolResult == null ? null : (NicWolKeyword ?? "*WakeOnMagicPacket")),
+        readNicWakePattern: _ => (NicWakePatternResult, NicWakePatternResult == null ? null : NicWakePatternKeyword),
+        readNicEnablePme: _ => (NicEnablePmeResult, NicEnablePmeResult == null ? null : (NicEnablePmeKeyword ?? "EnablePME")),
+        readNicWakeArmedWmi: _ => NicWakeArmedWmiResult,
+        hiberfilExists: () => HiberfilExists);
 }
 
 internal sealed class FakeSystemRegistry : ISystemRegistryAccess
 {
     private readonly Dictionary<string, int> _values = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _strings = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool FailWrites { get; set; }
 
     public void Set(string subKey, string valueName, int value) => _values[subKey + "\\" + valueName] = value;
 
     public int? Get(string subKey, string valueName) => _values.TryGetValue(subKey + "\\" + valueName, out var value) ? value : null;
 
+    public void SetString(string subKey, string valueName, string value) => _strings[subKey + "\\" + valueName] = value;
+
+    public string? GetString(string subKey, string valueName) => _strings.TryGetValue(subKey + "\\" + valueName, out var value) ? value : null;
+
+    public void Remove(string subKey, string valueName)
+    {
+        _values.Remove(subKey + "\\" + valueName);
+        _strings.Remove(subKey + "\\" + valueName);
+    }
+
     public int? ReadDword(string subKey, string valueName) => Get(subKey, valueName);
+
+    public string? ReadString(string subKey, string valueName) => GetString(subKey, valueName);
+
+    public IReadOnlyList<string> ReadSubKeyNames(string subKey)
+    {
+        const string sep = "\\";
+        var prefix = subKey + sep;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _values.Keys.Concat(_strings.Keys))
+        {
+            if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var rest = key[prefix.Length..];
+            var idx = rest.IndexOf(sep, StringComparison.Ordinal);
+            if (idx > 0)
+            {
+                names.Add(rest[..idx]);
+            }
+        }
+
+        return names.ToList();
+    }
 
     public bool WriteDword(string subKey, string valueName, int value)
     {
+        if (FailWrites)
+        {
+            return false;
+        }
+
         Set(subKey, valueName, value);
+        return true;
+    }
+
+    public bool WriteString(string subKey, string valueName, string value)
+    {
+        if (FailWrites)
+        {
+            return false;
+        }
+
+        SetString(subKey, valueName, value);
         return true;
     }
 }
@@ -948,6 +1617,16 @@ internal sealed class FakePowerCfgRunner : ISystemCommandRunner
     /// <summary>v0.4.3: parsed (adapter, keyword, value) of each Set-NetAdapterAdvancedProperty call.</summary>
     public List<(string Adapter, string Keyword, int Value)> AdvancedSetCalls { get; } = new();
     public bool FailSetAdvanced { get; set; }
+    /// <summary>v0.7.12: parsed powercfg -attributes calls ("powercfg.exe -attributes SUB_BUTTONS &lt;guid&gt; -ATTRIB_HIDE").</summary>
+    public List<string> UnhideCalls { get; } = new();
+    public bool FailUnhide { get; set; }
+    /// <summary>v0.7.12 (addendum 3): the build rejects the GUID form of /setacvalueindex (the alias fallback
+    /// must then be used); parsed netsh calls (the adapter restart after the registry fallback); custom /q and /a texts
+    /// (hibernation text not recognized / no button blocks in /q).</summary>
+    public bool FailGuidButtonSet { get; set; }
+    public List<string> NetshCalls { get; } = new();
+    public string? QOverride { get; set; }
+    public string? AOverride { get; set; }
     /// <summary>Accepts the command (exit 0) but does not change the value — simulates a failed read-back.</summary>
     public bool IgnoreSetAdvanced { get; set; }
     public Action<string, string, int>? OnSetAdvanced { get; set; }
@@ -961,7 +1640,8 @@ internal sealed class FakePowerCfgRunner : ISystemCommandRunner
     public SystemCommandResult Run(string fileName, IReadOnlyList<string> arguments, int timeoutMs)
     {
         Commands.Add(fileName + " " + string.Join(" ", arguments));
-        if (fileName.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase))
+        // v0.7.12 (addendum 3): PowerShell is now called by its full System32 path — compare the file name.
+        if (Path.GetFileName(fileName).Equals("powershell.exe", StringComparison.OrdinalIgnoreCase))
         {
             // v0.4.3: Set-NetAdapterAdvancedProperty ("Wake on Pattern Match") — a fixed script with
             // quoted adapter/keyword/value in ONE -Command argument. The fake never runs PowerShell for it.
@@ -983,8 +1663,8 @@ internal sealed class FakePowerCfgRunner : ISystemCommandRunner
                 return new SystemCommandResult(0, string.Empty, string.Empty);
             }
 
-            var q = BuildQ();
-            var a = HibernateAvailable ? "Доступны:\n    Гибернация\n" : "Недоступны:\n    Гибернация\n";
+            var q = QOverride ?? BuildQ();
+            var a = AOverride ?? (HibernateAvailable ? "Доступны:\n    Гибернация\n" : "Недоступны:\n    Гибернация\n");
             return new SystemCommandResult(0, JsonSerializer.Serialize(new { q, a, armed = Armed.ToArray(), programmable = Programmable.ToArray() }), string.Empty);
         }
 
@@ -1002,16 +1682,30 @@ internal sealed class FakePowerCfgRunner : ISystemCommandRunner
                     OnHibernate?.Invoke(on);
                     return new SystemCommandResult(0, string.Empty, string.Empty);
                 case "/setacvalueindex":
+                    // v0.7.12 (addendum 3): the GUID form is primary (SCHEME_CURRENT <SUB_BUTTONS GUID>
+                    // <setting GUID> <value>), the alias form is the fallback. The fake stores the actions under their
+                    // aliases (BuildQ prints the alias blocks); FailGuidButtonSet simulates a build that rejects the
+                    // GUID form → the caller must retry with the alias.
+                    if (FailGuidButtonSet && arguments.Count >= 3 && !arguments[2].Equals("SUB_BUTTONS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new SystemCommandResult(1, string.Empty, "GUID form rejected (fake)");
+                    }
+
                     if (arguments.Count >= 5 && int.TryParse(arguments[4], out var acValue))
                     {
-                        Ac[arguments[3].ToUpperInvariant()] = acValue;
+                        Ac[ButtonAliasFor(arguments[3])] = acValue;
                     }
 
                     return new SystemCommandResult(0, string.Empty, string.Empty);
                 case "/setdcvalueindex":
+                    if (FailGuidButtonSet && arguments.Count >= 3 && !arguments[2].Equals("SUB_BUTTONS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new SystemCommandResult(1, string.Empty, "GUID form rejected (fake)");
+                    }
+
                     if (arguments.Count >= 5 && int.TryParse(arguments[4], out var dcValue))
                     {
-                        Dc[arguments[3].ToUpperInvariant()] = dcValue;
+                        Dc[ButtonAliasFor(arguments[3])] = dcValue;
                     }
 
                     return new SystemCommandResult(0, string.Empty, string.Empty);
@@ -1031,10 +1725,55 @@ internal sealed class FakePowerCfgRunner : ISystemCommandRunner
                     }
 
                     return new SystemCommandResult(0, string.Empty, string.Empty);
+                case "-attributes":
+                    // v0.7.12: powercfg -attributes SUB_BUTTONS <guid> -ATTRIB_HIDE clears Attributes bit 0 of
+                    // the setting definition (the fake registry mirrors Power\PowerSettings\SUB_BUTTONS\<guid>).
+                    if (FailUnhide || arguments.Count < 4 || !arguments[1].Equals("SUB_BUTTONS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new SystemCommandResult(1, string.Empty, "powercfg -attributes failed (fake)");
+                    }
+
+                    UnhideCalls.Add("powercfg.exe -attributes " + string.Join(" ", arguments.Skip(1)));
+                    if (arguments[3].Equals("-ATTRIB_HIDE", StringComparison.OrdinalIgnoreCase) && Registry != null)
+                    {
+                        var defKey = WindowsSystemPowerSettings.PowerSettingsKey + "\\" + WindowsSystemPowerSettings.SubButtonsGroupGuid + "\\" + arguments[2];
+                        Registry.Set(defKey, "Attributes", (Registry.Get(defKey, "Attributes") ?? 0) & ~1);
+                    }
+
+                    return new SystemCommandResult(0, string.Empty, string.Empty);
             }
         }
 
+        if (fileName.Equals("netsh.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            // v0.7.12 (addendum 3): the adapter restart after the registry fallback (best effort — fake: ok).
+            NetshCalls.Add(string.Join(" ", arguments));
+            return new SystemCommandResult(0, string.Empty, string.Empty);
+        }
+
         return new SystemCommandResult(1, string.Empty, "unexpected command");
+    }
+
+    /// <summary>v0.7.12 (addendum 3): the fake stores the button actions under their aliases (BuildQ prints the
+    /// alias blocks) — the GUID form of /setacvalueindex passes the setting GUID as arguments[3].</summary>
+    private static string ButtonAliasFor(string keyOrGuid)
+    {
+        if (keyOrGuid.Equals(PowerCfgParser.PowerButtonSettingGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            return "PBUTTONACTION";
+        }
+
+        if (keyOrGuid.Equals(PowerCfgParser.SleepButtonSettingGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            return "SLEEPBUTTONACTION";
+        }
+
+        if (keyOrGuid.Equals(PowerCfgParser.LidSettingGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            return "LIDACTION";
+        }
+
+        return keyOrGuid.ToUpperInvariant();
     }
 
     /// <summary>Parses the three single-quoted literals appended to the fixed Wake-on-Pattern script (quotes doubled).</summary>

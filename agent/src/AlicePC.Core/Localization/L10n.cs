@@ -227,7 +227,7 @@ public static class L10n
 
         Add("system.section.power", "Кнопка питания, кнопка сна и крышка", "Power button, sleep button and lid");
         Add("system.hint.power", "Что делать при нажатии кнопок и закрытии крышки. Применяется к текущей схеме электропитания; от батареи и от сети — отдельно.", "What happens when the buttons are pressed or the lid is closed. Applied to the current power plan; plugged in and on battery are configured separately.");
-        Add("system.buttonsUnsupportedExplain", "Windows не отдаёт настройки кнопки питания, кнопки сна и крышки на этом ПК: в схеме электропитания есть только UIBUTTON_ACTION (кнопка питания в меню «Пуск»). Поэтому изменить их здесь нельзя — это ограничение Windows, а не ошибка агента. Действие кнопки питания/крышки можно попробовать настроить в Панели управления → Электропитание → «Действия кнопок питания» (если Windows показывает этот пункт) или в BIOS.", "Windows does not expose the power button, sleep button or lid settings on this PC: the power plan only has UIBUTTON_ACTION (the power button in the Start menu), so they cannot be changed here. This is a Windows limitation, not an agent error. Try setting the power button/lid action in Control Panel → Power Options → “Choose what the power buttons do” (if Windows shows it) or in the BIOS.");
+        Add("system.buttonsUnsupportedExplain", "Windows не отдаёт настройки кнопки питания, кнопки сна и крышки: в схеме электропитания есть только UIBUTTON_ACTION (кнопка питания в меню «Пуск»). Обычно Windows скрывает их по умолчанию — нажмите «Показать настройки кнопок»: агент попросит службу открыть их (это обратимо), и после «Обновить статус» их можно будет менять. Если кнопки нет или она не помогла — это ограничение Windows/прошивки: попробуйте Панель управления → Электропитание → «Действия кнопок питания» или BIOS.", "Windows does not expose the power button, sleep button or lid settings: the power plan only has UIBUTTON_ACTION (the power button in the Start menu). Windows usually hides them by default — click “Show button settings”: the agent asks the service to reveal them (reversible), and after “Refresh status” they can be changed. If there is no button or it did not help, it is a Windows/firmware limitation: try Control Panel → Power Options → “Choose what the power buttons do” or the BIOS.");
         Add("system.powerButton", "Кнопка питания", "Power button");
         Add("system.sleepButton", "Кнопка сна", "Sleep button");
         Add("system.lid", "Закрытие крышки", "Closing the lid");
@@ -237,6 +237,7 @@ public static class L10n
         Add("system.action.1", "Сон", "Sleep");
         Add("system.action.2", "Гибернация", "Hibernate");
         Add("system.action.3", "Выключение", "Shut down");
+        Add("system.action.4", "Отключить дисплей", "Turn off the display");
         Add("system.current", "Сейчас: {0}", "Now: {0}");
         Add("system.notSupported", "недоступно в Windows", "not exposed by Windows");
         Add("system.applyPower", "Применить действия кнопок", "Apply button actions");
@@ -302,6 +303,57 @@ public static class L10n
         Add("system.hidNote", "Windows не различает одноимённые HID-устройства: статус показан по имени. Для точной настройки — Диспетчер устройств → Свойства → Управление электропитанием.", "Windows does not distinguish same-name HID devices: the status is shown by name. For precise control use Device Manager → Properties → Power Management.");
         Add("system.confirmHidWake", "Разрешить пробуждение для HID-устройств донгла: {0}?", "Allow wake-up for dongle HID devices: {0}?");
         Add("system.hidUnsaved", "HID-устройства донгла найдены, но не разрешены для пробуждения; автоматически включить нельзя (см. подсказку).", "Dongle HID devices found but not allowed to wake; cannot enable automatically (see hint).");
+
+        // v0.7.12: wake from a full shutdown (S5) — Enable PME, Wake on Magic Packet, readiness rules,
+        // the "Set up wake from S5" button and its recommendations; plus the hidden power-button settings.
+        Add("system.section.s5", "Пробуждение из полного выключения (S5)", "Wake from a full shutdown (S5)");
+        Add("system.hint.s5", "Из полного выключения (S5) ПК будит только Wake on Magic Packet — магический пакет, который донгл отправляет по команде «Включить» (USB HID донгла в S5 не работает; из сна и гибернации ПК будят и WOL, и HID). Нужны: Wake on Magic Packet = Вкл, Enable PME = Вкл (у Intel I211 без PME карта не будит из S5) и разрешение адаптеру будить; быстрый запуск может мешать.", "From a full shutdown (S5) the PC is woken only by Wake on Magic Packet — the magic packet the dongle sends when you click “Turn on” (the dongle's USB HID does not work in S5; from sleep and hibernation both WOL and HID wake the PC). Needed: Wake on Magic Packet = On, Enable PME = On (on Intel I211 the NIC does not wake from S5 without PME) and the adapter allowed to wake; Fast Startup may interfere.");
+        Add("system.s5.womp", "Wake on Magic Packet: {0}", "Wake on Magic Packet: {0}");
+        Add("system.s5.pme", "Enable PME: {0}", "Enable PME: {0}");
+        Add("system.s5.pmeHint", "Без Enable PME карта Intel не будит ПК из полного выключения — в свойствах адаптера Windows должно быть Enable PME = Enabled (у Intel I211 — именно так).", "Without Enable PME an Intel NIC does not wake the PC from a full shutdown — the adapter's Windows properties must have Enable PME = Enabled (that is how it is on Intel I211).");
+        Add("system.s5.armed", "Адаптер разрешён будить: {0}", "Adapter allowed to wake the PC: {0}");
+        Add("system.s5.fastStartup", "Быстрый запуск: {0}", "Fast Startup: {0}");
+        Add("system.s5.on", "Вкл", "On");
+        Add("system.s5.off", "Выкл", "Off");
+        Add("system.s5.unavailable", "Недоступно", "Not available");
+        Add("system.s5.enableWomp", "Включить Wake on Magic Packet", "Turn on Wake on Magic Packet");
+        Add("system.s5.enablePme", "Включить Enable PME", "Turn on Enable PME");
+        Add("system.s5.confirmWomp", "Включить Wake on Magic Packet для адаптера «{0}»?\n\nАдаптер будет просыпаться по магическому пакету — его отправляет донгл при команде «Включить».", "Turn on Wake on Magic Packet for the adapter “{0}”?\n\nThe adapter will wake on a magic packet — the dongle sends it when you click “Turn on”.");
+        Add("system.s5.confirmPme", "Включить Enable PME для адаптера «{0}»?\n\nБез Enable PME карта Intel не будит ПК из полного выключения (S5).", "Turn on Enable PME for the adapter “{0}”?\n\nWithout Enable PME an Intel NIC does not wake the PC from a full shutdown (S5).");
+        Add("system.s5.configure", "Настроить пробуждение из S5", "Set up wake from S5");
+        Add("system.s5.confirm", "Настроить пробуждение из полного выключения (S5) для адаптера «{0}»?\n\nБудет изменено:\n{1}\n\nWindows применит настройки, после чего агент проверит их чтением.", "Set up wake from a full shutdown (S5) for the adapter “{0}”?\n\nWill be changed:\n{1}\n\nWindows applies the settings and the agent verifies them by reading back.");
+        Add("system.s5.already", "Пробуждение из полного выключения (S5) уже настроено: Wake on Magic Packet включён, Enable PME включён, адаптер разрешён будить, быстрый запуск выключен.", "Wake from a full shutdown (S5) is already configured: Wake on Magic Packet is on, Enable PME is on, the adapter is allowed to wake and Fast Startup is off.");
+        Add("system.s5.changeWomp", "• Wake on Magic Packet — включить", "• Wake on Magic Packet — turn on");
+        Add("system.s5.changePme", "• Enable PME — включить", "• Enable PME — turn on");
+        Add("system.s5.changePattern", "• Wake on Pattern Match — отключить", "• Wake on Pattern Match — turn off");
+        Add("system.s5.changeFastStartup", "• Быстрый запуск — отключить", "• Fast Startup — turn off");
+        Add("system.s5.changeDeviceWake", "• Разрешить адаптеру будить ПК", "• Allow the adapter to wake the PC");
+        Add("system.s5.changeUnavailable", "• {0} — недоступно, будет пропущено", "• {0} — not available, will be skipped");
+        Add("system.s5.itemWomp", "Wake on Magic Packet", "Wake on Magic Packet");
+        Add("system.s5.itemPme", "Enable PME", "Enable PME");
+        Add("system.s5.itemPattern", "Wake on Pattern Match", "Wake on Pattern Match");
+        Add("system.s5.itemFastStartup", "Быстрый запуск", "Fast Startup");
+        Add("system.s5.itemDeviceWake", "Разрешение адаптеру будить ПК", "Adapter wake permission");
+        Add("system.s5.nothingToChange", "Настроить нечего: всё, что удалось определить, уже настроено.", "Nothing to change: everything that could be determined is already set up.");
+        Add("system.s5.unknownItems", "Не удалось определить: {0} — эти пункты не изменялись.", "Could not determine: {0} — these items were not changed.");
+        Add("system.s5.summary", "Готово к пробуждению из полного выключения (S5): {0}", "Ready to wake from a full shutdown (S5): {0}");
+        Add("system.s5.readyYes", "да", "yes");
+        Add("system.s5.readyNo", "нет", "no");
+        Add("system.s5.readyUnknown", "неизвестно", "unknown");
+        Add("system.s5.result", "Настройка пробуждения из S5 завершена.\n\nПрименено: {0}\nУже было: {1}\nОшибки и недоступное: {2}\n\n{3}", "Setting up wake from S5 is finished.\n\nApplied: {0}\nAlready set: {1}\nErrors and unavailable: {2}\n\n{3}");
+        Add("system.s5.none", "—", "—");
+        Add("system.s5.recommendations", "Рекомендации:\n• Из полного выключения (S5) ПК будит только WOL; USB HID донгла в S5 не работает. Из сна и гибернации ПК будят и WOL, и HID донгла.\n• BIOS: Power On By PCI-E = Enabled; ErP Ready = Disabled. Иначе сетевая карта и USB-порт донгла могут не получать дежурное питание в S5 — и донгл пропадёт из сети.\n• В полном выключении донгл должен оставаться на связи в «Доме с Алисой».\n• Проверка: выключите ПК полностью, подождите ~30–60 секунд и нажмите «Включить» в «Доме с Алисой».\n• Быстрый запуск можно не включать: гибернация от него не зависит, он лишь ускоряет загрузку после «Завершения работы».", "Recommendations:\n• In a full shutdown (S5) the PC is woken only by WOL; the dongle's USB HID does not work in S5. From sleep and hibernation both WOL and the dongle HID wake the PC.\n• BIOS: Power On By PCI-E = Enabled; ErP Ready = Disabled. Otherwise the NIC and the dongle's USB port may not get standby power in S5 — and the dongle disappears from the network.\n• In a full shutdown the dongle must stay online in Yandex Home.\n• Check: shut the PC down completely, wait ~30–60 seconds and click “Turn on” in Yandex Home.\n• Fast Startup can stay off: hibernation does not depend on it; it only speeds up booting after “Shut down”.");
+        Add("system.buttonsUnhide", "Показать настройки кнопок", "Show button settings");
+        Add("system.buttonsHiddenNote", "Windows скрывает настройки кнопок по умолчанию. Нажмите «Показать настройки кнопок» — агент попросит службу открыть их (это обратимо), и после «Обновить статус» их можно будет менять.", "Windows hides the button settings by default. Click “Show button settings” — the agent asks the service to reveal them (reversible), and after “Refresh status” they can be changed.");
+        Add("system.confirmUnhide", "Показать настройки кнопок питания, сна и крышки?\n\nWindows скрывает их по умолчанию. Агент попросит службу снять скрытие (это обратимо); после обновления настройки появятся в списках и их можно будет менять.", "Show the power button, sleep button and lid settings?\n\nWindows hides them by default. The agent asks the service to remove the hide (reversible); after a refresh the settings will appear in the lists and can be changed.");
+
+        // v0.7.12 (addendum 2): the ACPI device (power button PNP0C0C / sleep button PNP0C0E / lid
+        // PNP0C0D) may be absent while Windows keeps the action in the scheme — the row is disabled with a hint.
+        Add("system.device.powerButton", "кнопка питания", "power button");
+        Add("system.device.sleepButton", "кнопка сна", "sleep button");
+        Add("system.device.lid", "крышка", "lid");
+        Add("system.noButtonDevice", "На этом ПК нет устройства «{0}» — настройка ни на что не влияет.", "There is no {0} device on this PC — the setting has no effect.");
+        Add("system.deviceUnknown", "Не удалось определить, есть ли устройство «{0}» — настройка оставлена доступной; если устройства нет, она ни на что не влияет.", "Could not determine whether this PC has a {0} device — the setting is left available; if the device is absent, it has no effect.");
 
         Add("system.section.bios", "BIOS и питание USB", "BIOS and USB power");
         Add("system.hint.bios", "Windows не может прочитать эти настройки — проверьте их в BIOS вручную. Пункты ниже — подсказка, а не результат проверки.", "Windows cannot read these settings — check them manually in the BIOS. The items below are hints, not a verification result.");
@@ -563,6 +615,7 @@ public static class L10n
         Add("error.no_nic", "Сетевой адаптер не найден.", "Network adapter not found.");
         Add("error.set_failed", "Не удалось изменить настройку сетевого адаптера. Подробности — в журнале.", "Could not change the network adapter setting. See the log for details.");
         Add("error.readback_failed", "Windows не применил настройку: значение осталось прежним.", "Windows did not apply the setting: the value is unchanged.");
+        Add("error.device_not_present", "Это устройство (кнопка питания, кнопка сна или крышка) отсутствует на этом ПК — настройка не применена.", "This device (power button, sleep button or lid) is not present on this PC — the setting was not applied.");
         Add("error.invalid_update_source", "Некорректный источник обновлений", "Invalid update location");
 
         // v0.4.0: Wi‑Fi fallback (main UI speaks about "access over Wi‑Fi" — never token/hex/slot/image).

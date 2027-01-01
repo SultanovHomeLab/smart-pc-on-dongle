@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.12",
-  "releasedAt": "2027-01-01T16:56:31Z",
-  "notes": "Настройки системы: блок «Пробуждение из полного выключения (S5)» — Enable PME, Wake on Magic Packet, готовность к S5, кнопка «Настроить пробуждение из S5» и рекомендации по BIOS. Кнопки питания/сна/крышки: «Показать настройки кнопок», действие «Отключить дисплей», строки без устройства неактивны. Совместимость Windows 10/11: детекция и фолбэки (GUID/реестр, варианты ключей NIC, WMI/CIM). Тесты: 775/775.",
-  "setup_url": "https://sourcecraft.dev/api/attachments/158973153496827001",
-  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.12/SmartPC-Setup-0.7.12.exe",
-  "setup_size": 62877202,
-  "setup_sha256": "98cfc25bd6537ba2e4537a3298db352705065238b907de7c56563a1e7cce61b4",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/9afbdd455d2637c18a42c1f8d1e1ee69ee828cd7/releases/agent-0.7.12/SmartPC.exe",
-  "exe_size": 67567844,
-  "exe_sha256": "5ca93e5cd327da1ee8ee1b426f6734b52e715d35ab1627b70096d0247205c06a"
+  "version": "0.7.13",
+  "releasedAt": "2027-01-01T19:01:55Z",
+  "notes": "Прошивка донгла 0.7.6 (встроена): отключены тестовые опции Matter — test setup params, Test Event Trigger с ключом по умолчанию и тестовый серийный номер; QR/сопряжение и функции ПК не менялись. Иконка трея: крупнее плитка, статус — цветная кайма (зелёная/оранжевая/красная) вместо точки. Тесты: 775/775.",
+  "setup_url": "https://sourcecraft.dev/api/attachments/158985775583642121",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.13/SmartPC-Setup-0.7.13.exe",
+  "setup_size": 62887265,
+  "setup_sha256": "c42ee89a0e7a1b3c90faa09e2559fb433a26efcc3f7653e5962f38e224fb23bb",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/1979726ebdf4902b9ce721a1bb972b46981c3f55/releases/agent-0.7.13/SmartPC.exe",
+  "exe_size": 67576673,
+  "exe_sha256": "36796347d9ac7ec3b7b97ce9ae671d3b113da2b5ac4e009c05b7ef977e61e626"
 }

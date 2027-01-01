@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
   "product": "Smart PC On Dongle",
-  "version": "0.7.5",
-  "fwVersionNumber": 75,
+  "version": "0.7.6",
+  "fwVersionNumber": 76,
   "minVersion": "0.3.0",
   "channel": "stable",
-  "releasedAt": "2026-12-31T09:18:04Z",
-  "notes": "Исправлено: перезагрузка донгла при первом добавлении в Яндекс — стек задачи Wi-Fi при остановке/логировании и потокобезопасность лог-хука.",
-  "size": 1678432,
-  "sha256": "a48ca16f2cde259344115766547067ee062c0a6ff54cba9c7b618108020076d6",
-  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/firmware-0.7.5/smartpc-full-0.7.5.bin",
-  "app_size": 1547360,
-  "app_sha256": "d2826576c5312f9d3110299e970f04cb9a96624ebb57377c48df7d720a1aec52",
-  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/67ec31d8aba5ed42d3b11218cf87d5fc4846f4ab/releases/firmware-0.7.5/smartpc-0.7.5.bin",
+  "releasedAt": "2027-01-01T18:39:47Z",
+  "notes": "Тестовые опции Matter отключены: test setup params, Test Event Trigger с ключом по умолчанию и тестовый серийный номер. Сопряжение, QR и функции ПК не менялись.",
+  "size": 1678112,
+  "sha256": "85fa64d14f5c8a94984662eca21612b97a068afe361bc445ece84f9f199d4262",
+  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/1979726ebdf4902b9ce721a1bb972b46981c3f55/releases/firmware-0.7.6/smartpc-full-0.7.6.bin",
+  "app_size": 1547040,
+  "app_sha256": "b1d2e6c0bb6ed0a92977166bc045e0d995cc6d3ddd303f1028e4c484f7a6a746",
+  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/1979726ebdf4902b9ce721a1bb972b46981c3f55/releases/firmware-0.7.6/smartpc-0.7.6.bin",
   "segments": [
     {
       "name": "bootloader",
@@ -29,8 +29,8 @@
     {
       "name": "app",
       "offset": 131072,
-      "size": 1547360,
-      "sha256": "d2826576c5312f9d3110299e970f04cb9a96624ebb57377c48df7d720a1aec52"
+      "size": 1547040,
+      "sha256": "b1d2e6c0bb6ed0a92977166bc045e0d995cc6d3ddd303f1028e4c484f7a6a746"
     }
   ],
   "ota": {

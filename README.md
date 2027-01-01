@@ -312,9 +312,9 @@ restart-service SmartPC                                # перезапуск с
 
 - **Гибернация включена:** `powercfg /hibernate on` (или кнопка в «Настройках системы»). Без неё режим «Гибернация» не сработает.
 - **Wake-on-LAN в BIOS/UEFI:** `Power On By PCI-E/PCIe` = **Enabled**; `ErP Ready` / `Deep Sleep` = **Disabled**; подача питания на USB в S5 — **Enabled** (нужно для HID-пробуждения). Точные названия зависят от платы.
-- **Сетевой адаптер:** «Wake on Magic Packet» = Enabled; в свойствах NIC — «Разрешить этому устройству выводить компьютер из ждущего режима»; в «Диспетчере устройств» для USB-клавиатуры/HID донгла — «Разрешить устройству выводить компьютер из ждущего режима».
+- **Сетевой адаптер:** «Wake on Magic Packet» = Enabled; в свойствах NIC — «Разрешить этому устройству выводить компьютер из ждущего режима»; **для Intel I211 дополнительно `Enable PME` = Enabled** — это разрешение карте будить ПК из полного выключения (S5): без него из сна/гибернации ПК просыпается (WOL/HID), а из S5 — нет; в «Диспетчере устройств» для USB-клавиатуры/HID донгла — «Разрешить устройству выводить компьютер из ждущего режима».
 - **Wake on Pattern Match — отключить** (в «Настройках системы» есть кнопка «Отключить Wake on Pattern Match»): ARP и прочие пакеты могут случайно будить ПК; донглу это не нужно — он будит magic packet’ом. Агент сам эту настройку никогда не меняет.
-- **Fast Startup** (быстрый запуск) — выключить, если нужен WOL из S5; для гибернации/сна не критично.
+- **Fast Startup** (быстрый запуск, `HiberbootEnabled`) — **выключить**, если нужен WOL из S5 (при нём «Завершение работы» гибридное, и WOL из S5 часто не срабатывает); для гибернации/сна не критично.
 - **Ethernet предпочтительнее Wi‑Fi** для WOL; для Wi‑Fi-адаптера WOL может не поддерживаться драйвером.
 
 **Задержка и отмена**
@@ -325,6 +325,8 @@ restart-service SmartPC                                # перезапуск с
 - Ручное выключение/сон ПК сразу отражается в Яндексе; при аварийном отключении питания — по таймауту донгла (20 с).
 
 **Чего ждать от S5 (полное выключение):** WOL из S5 зависит от BIOS/драйвера; HID из S5 обычно не будит. Для надёжного включения используйте **гибернацию или сон** (S3/S4). Подробнее — в [FAQ](#faq-и-диагностика).
+
+**Если из полного выключения (S5) ПК не просыпается, а из сна/гибернации — работает:** из S5 будит **только WOL** (USB HID в S5 не работает), поэтому проверьте: (1) BIOS `Power On By PCI-E` = **Enabled** и `ErP Ready` = **Disabled**; (2) у NIC `Wake on Magic Packet` = Enabled и, для Intel I211, `Enable PME` = **Enabled**; (3) «Быстрый запуск» выключен; (4) донгл в S5 должен получать питание от USB и оставаться на Wi‑Fi (если в приложении «Дом с Алисой» устройство пропало из сети — питание USB в S5 отключено в BIOS).
 
 ## 4. Сопряжение с «Домом с Алисой»
 
@@ -470,7 +472,7 @@ Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'COM\d+' } | Sel
 
 **Донгл не найден / «нет связи».** Проверьте кабель (с данными), порт и что служба запущена (`Get-Service SmartPC`); перезапустите службу. Если плата в ROM (после стирания/неудачной прошивки) — она не отвечает как донгл: прошейте через мастер «Прошить или восстановить плату…» (раздел 1). Если донгл на зарядке — дайте ему 15–20 с на перезагрузку Wi‑Fi, проверьте IP/порт в «Настройках»; при AP isolation введите IP вручную.
 
-**ПК не просыпается по «Включить».** Проверьте BIOS (Power On By PCI-E, ErP/Deep Sleep, питание USB), драйвер NIC (Wake on Magic Packet, «Разрешить выводить из ждущего режима»), `powercfg -devicequery wake_armed`; «Проверить WOL» в настройках. Из S5 HID не поможет — используйте гибернацию/сон или настройте WOL из S5 в BIOS.
+**ПК не просыпается по «Включить».** Проверьте BIOS (Power On By PCI-E, ErP/Deep Sleep, питание USB), драйвер NIC (Wake on Magic Packet, «Разрешить выводить из ждущего режима»), `powercfg -devicequery wake_armed`; «Проверить WOL» в настройках. Из S5 HID не поможет — используйте гибернацию/сон или настройте WOL из S5 в BIOS. **Если из полного выключения (S5) не будит, а из сна/гибернации будит:** из S5 работает только WOL; проверьте `Enable PME` = Enabled (Intel I211), `Wake on Magic Packet` = Enabled, BIOS `Power On By PCI-E` = Enabled и `ErP Ready` = Disabled, выключенный «Быстрый запуск» (`HiberbootEnabled` = 0); донгл в S5 должен оставаться на связи (питание USB в S5), иначе он пропадает из «Дома с Алисой».
 
 **ПК сам включается.** Отключите Wake on Pattern Match (кнопка в «Настройках системы»), проверьте планировщик и устройства, способные будить ПК (`powercfg -devicequery wake_armed`).
 
@@ -700,8 +702,8 @@ Run `SmartPC-Setup-0.7.11.exe`; it installs the `SmartPC` service (LocalSystem, 
 
 - Enable hibernation (`powercfg /hibernate on`; the agent’s **System settings** tab can do it).
 - BIOS/UEFI: `Power On By PCI-E/PCIe` = Enabled; `ErP Ready` / `Deep Sleep` = Disabled; USB power in S5 = Enabled (for HID wake).
-- NIC: Wake on Magic Packet enabled, “Allow this device to wake the computer” enabled; USB HID dongle: allow wake; **Wake on Pattern Match = disabled** (agent button; it is never changed automatically).
-- Disable Fast Startup if you need WOL from S5; prefer hibernation (S4) or sleep (S3). HID from S5 usually does not wake; WOL from S5 depends on BIOS/NIC.
+- NIC: Wake on Magic Packet enabled, “Allow this device to wake the computer” enabled; **Intel I211: also `Enable PME` = Enabled** — this is what lets the adapter wake the PC from a full shutdown (S5); without it wake from sleep/hibernate works (WOL/HID) but S5 does not; USB HID dongle: allow wake; **Wake on Pattern Match = disabled** (agent button; it is never changed automatically).
+- Disable **Fast Startup** (`HiberbootEnabled`) if you need WOL from S5 (with it, “Shut down” is hybrid and WOL from S5 often fails); prefer hibernation (S4) or sleep (S3). HID from S5 usually does not wake; WOL from S5 depends on BIOS/NIC. **If the PC wakes from sleep/hibernate but not from a full shutdown (S5):** only WOL can wake from S5 (USB HID does not work there) — set BIOS `Power On By PCI-E` = Enabled and `ErP Ready` = Disabled; NIC `Wake on Magic Packet` = Enabled and, for Intel I211, `Enable PME` = **Enabled**; disable Fast Startup; the dongle must stay powered over USB and online on Wi‑Fi in S5 (if it disappears from the app, USB power in S5 is cut in BIOS).
 - Delay: 10 s default (0–60, Settings); cancel in the tray/window or by pressing “Turn on” in Yandex within the countdown; watchdogs 35/40/75 s restore “on” if the OS never suspends/shuts down.
 
 ### Pairing

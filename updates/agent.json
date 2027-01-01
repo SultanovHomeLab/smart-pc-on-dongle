@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.11",
-  "releasedAt": "2026-12-31T15:32:57Z",
-  "notes": "Понятные сообщения проверки обновлений: теперь всегда видно, о чём версия — «Агент: установлена последняя версия (…)» и «Прошивка донгла: установлена актуальная версия (…)»; «Агент: доступно обновление X (установлена Y). Нажмите «Обновить агент».»; строка статуса «Доступно: агент X · прошивка донгла Y». Только тексты; логика и поведение не менялись.",
-  "setup_url": "https://sourcecraft.dev/api/attachments/158819791891643273",
-  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.11/SmartPC-Setup-0.7.11.exe",
-  "setup_size": 62855391,
-  "setup_sha256": "e7060525ed6f88b875ee08e512067c8c8934d741db2e95a669cf9996fa27978b",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/ccec5356dcff42ed6fc15b1eeb5fd64ddedc110a/releases/agent-0.7.11/SmartPC.exe",
-  "exe_size": 67554353,
-  "exe_sha256": "edfa1e54aa370372d3d1571a0e6034caa32a65f63eb693c6eee49eea5f12cef3"
+  "version": "0.7.12",
+  "releasedAt": "2027-01-01T16:56:31Z",
+  "notes": "Настройки системы: блок «Пробуждение из полного выключения (S5)» — Enable PME, Wake on Magic Packet, готовность к S5, кнопка «Настроить пробуждение из S5» и рекомендации по BIOS. Кнопки питания/сна/крышки: «Показать настройки кнопок», действие «Отключить дисплей», строки без устройства неактивны. Совместимость Windows 10/11: детекция и фолбэки (GUID/реестр, варианты ключей NIC, WMI/CIM). Тесты: 775/775.",
+  "setup_url": "https://sourcecraft.dev/api/attachments/158973153496827001",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.12/SmartPC-Setup-0.7.12.exe",
+  "setup_size": 62877202,
+  "setup_sha256": "98cfc25bd6537ba2e4537a3298db352705065238b907de7c56563a1e7cce61b4",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/9afbdd455d2637c18a42c1f8d1e1ee69ee828cd7/releases/agent-0.7.12/SmartPC.exe",
+  "exe_size": 67567844,
+  "exe_sha256": "5ca93e5cd327da1ee8ee1b426f6734b52e715d35ab1627b70096d0247205c06a"
 }

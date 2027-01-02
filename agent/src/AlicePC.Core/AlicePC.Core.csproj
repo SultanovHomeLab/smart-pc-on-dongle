@@ -13,8 +13,8 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
-  <!-- v0.3.3 ("Flash a new board"): offline autonomy — the current full firmware image (0.7.7 for the
-       0.7.14 agent; 0.7.6/0.7.5/0.7.4/0.7.3/0.7.2/0.7.1/0.7.0/0.6.0/0.5.0/0.4.x before), its
+  <!-- v0.3.3 ("Flash a new board"): offline autonomy — the current full firmware image (0.7.8 for the
+       0.7.15 agent; 0.7.6/0.7.5/0.7.4/0.7.3/0.7.2/0.7.1/0.7.0/0.6.0/0.5.0/0.4.x before), its
   manifest and the Matter pairing QR are embedded into AlicePC.Core (and therefore into SmartPC.exe),
        so a new board can be provisioned without any network access. -->
   <ItemGroup>
@@ -27,8 +27,10 @@
          v0.7.13: the embedded full image is the 0.7.6 release (releases\firmware-0.7.6, fwVersionNumber=76;
          0.7.5 + the Matter test options disabled — test setup params / Test Event Trigger / test serial number);
          v0.7.14: the embedded full image is the 0.7.7 release (releases\firmware-0.7.7, fwVersionNumber=77;
-         0.7.6 + the dongle ring event journal). -->
-    <EmbeddedResource Include="Assets\Firmware\smartpc-full-0.7.7.bin" LogicalName="AlicePC.Core.Assets.Firmware.smartpc-full-0.7.7.bin" />
+         0.7.6 + the dongle ring event journal);
+         v0.7.15: the embedded full image is the 0.7.8 release (releases\firmware-0.7.8, fwVersionNumber=78;
+         0.7.7 + first_seq in the journal end marker and journal delivery after the dongle's HELLO+STATE reply). -->
+    <EmbeddedResource Include="Assets\Firmware\smartpc-full-0.7.8.bin" LogicalName="AlicePC.Core.Assets.Firmware.smartpc-full-0.7.8.bin" />
     <EmbeddedResource Include="Assets\Firmware\smartpc-manifest.json" LogicalName="AlicePC.Core.Assets.Firmware.smartpc-manifest.json" />
     <EmbeddedResource Include="Assets\Firmware\pairing-qr.png" LogicalName="AlicePC.Core.Assets.Firmware.pairing-qr.png" />
   </ItemGroup>

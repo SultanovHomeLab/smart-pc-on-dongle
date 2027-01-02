@@ -167,7 +167,7 @@ public class ScmAndPowerTests
         Assert.Equal("auto", options.TransportName);
         Assert.Equal(System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SmartPC"), options.DataDirectory);
-        Assert.Equal("0.7.14", options.AgentVersion);
+        Assert.Equal("0.7.15", options.AgentVersion);
         // v0.1.3: power actions are delayed by config powerDelaySeconds (default 10 s, 0..60 s); the override is
         // null in production (tests/dev demos may set it).
         Assert.Null(options.ActionDelayOverride);

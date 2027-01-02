@@ -53,16 +53,46 @@ public static class DongleJournal
     // FREERTOS_HZ=100; the dongle's own log reaches the agent over the same stream).
     private static readonly Regex EspInfoUptime = new(@"^I \((\d{1,15})\) ", RegexOptions.CultureInvariant);
 
-    /// <summary>True when the message is a valid end marker with a numeric last_seq &gt;= 0.</summary>
-    public static bool TryParseEnd(ProtocolMessage message, out long lastSeq)
+    /// <summary>True when the message is a valid end marker with a numeric last_seq &gt;= 0 (firmware 0.7.7 format;
+    /// a first_seq, if present, is validated but ignored here).</summary>
+    public static bool TryParseEnd(ProtocolMessage message, out long lastSeq) =>
+        TryParseEnd(message, out lastSeq, out _);
+
+    /// <summary>
+    /// v0.7.15: the end marker of firmware 0.7.8+ also carries first_seq — the seq of the first event of the
+    /// batch: <c>@A|JOURNAL|end=1|first_seq=&lt;n&gt;|last_seq=&lt;n&gt;</c>. It lets the agent verify that the batch covers
+    /// every seq from first_seq to last_seq exactly once before it writes anything or acknowledges it (the dongle then
+    /// drops only what the agent really received). first_seq is OPTIONAL: an end from 0.7.7 has none (firstSeq = null)
+    /// and the agent keeps the old behaviour — such a batch cannot be verified. An end with a malformed first_seq, or
+    /// with first_seq &gt; last_seq, is not a valid end marker.
+    /// </summary>
+    public static bool TryParseEnd(ProtocolMessage message, out long lastSeq, out long? firstSeq)
     {
         lastSeq = 0;
+        firstSeq = null;
         if (message.Kind != "JOURNAL" || message.Get("end") != "1")
         {
             return false;
         }
 
-        return TryLong(message.Get("last_seq"), out lastSeq) && lastSeq >= 0;
+        if (!TryLong(message.Get("last_seq"), out var parsedLast) || parsedLast < 0)
+        {
+            return false;
+        }
+
+        var rawFirst = message.Get("first_seq");
+        if (rawFirst != null)
+        {
+            if (!TryLong(rawFirst, out var parsedFirst) || parsedFirst < 0 || parsedFirst > parsedLast)
+            {
+                return false;
+            }
+
+            firstSeq = parsedFirst;
+        }
+
+        lastSeq = parsedLast;
+        return true;
     }
 
     /// <summary>

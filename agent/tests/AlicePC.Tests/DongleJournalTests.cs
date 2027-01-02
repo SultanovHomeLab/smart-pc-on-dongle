@@ -122,6 +122,32 @@ public class DongleJournalTests
     }
 
     [Fact]
+    public void ParseEnd_FirstSeq_IsOptional_AndValidatedWhenPresent()
+    {
+        // v0.7.15: firmware 0.7.8+ ends a batch with first_seq=<n>|last_seq=<n>.
+        Assert.True(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=6|last_seq=16"), out var last, out var first));
+        Assert.Equal(16, last);
+        Assert.Equal(6, first);
+        Assert.True(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=5|last_seq=5"), out var single, out var singleFirst));
+        Assert.Equal(5, single);
+        Assert.Equal(5, singleFirst);
+
+        // The old 0.7.7 end marker has no first_seq: still a valid end, firstSeq = null (the batch cannot be verified).
+        Assert.True(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|last_seq=16"), out var legacyLast, out var legacyFirst));
+        Assert.Equal(16, legacyLast);
+        Assert.Null(legacyFirst);
+        // The 2-argument overload still reads last_seq (it ignores a first_seq that is present).
+        Assert.True(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=6|last_seq=16"), out var twoArgLast));
+        Assert.Equal(16, twoArgLast);
+
+        // A malformed or negative first_seq, first_seq > last_seq, or a missing last_seq is not a valid end marker.
+        Assert.False(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=abc|last_seq=16"), out _, out _));
+        Assert.False(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=-1|last_seq=16"), out _, out _));
+        Assert.False(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=17|last_seq=16"), out _, out _));
+        Assert.False(DongleJournal.TryParseEnd(Parse("@A|JOURNAL|end=1|first_seq=6"), out _, out _));
+    }
+
+    [Fact]
     public void UptimeAnchor_IsReadOnlyFromDongleEspLogInfoLines_InMilliseconds()
     {
         // Real dongle.log lines: the ESP_LOG prefix is "I (<ms>) tag: ..." — the ESP-IDF log timestamp is MILLISECONDS
@@ -603,6 +629,191 @@ public class DongleJournalTests
         Assert.True(await h.WaitUntilAsync(() => h.DongleLog.Lines.Count(l => l.Contains("seq=1 ev=ALICE_CMD cmd=ON", StringComparison.Ordinal)) >= 1), h.DongleLog.All);
         // The partial event from before the disconnect was dropped: the resent batch produced exactly one line, not two.
         Assert.Equal(1, h.DongleLog.Lines.Count(l => l.Contains("seq=1 ev=ALICE_CMD cmd=ON", StringComparison.Ordinal)));
+    }
+
+    // ------------------------------------------------------------------ review : first_seq / batch integrity (firmware 0.7.8+)
+
+    [Fact]
+    public async Task Journal_MissingFirstEvent_WithFirstSeq_IsNotLoggedAndNotAcked_ThenTheFullBatchIsAcked()
+    {
+        await using var h = await EngineHarness.StartAsync(configureMock: m => m.SendBootNoiseOnConnect = false);
+        Assert.True(await h.WaitUntilAsync(() => h.Engine.GetStatus().Connection.Connected), h.Log.All);
+        await h.Mock.SendLineAsync("I (100000) alicepc: HEAP_FREE_NOW 108620 reset=POWERON raw=1");
+        Assert.True(await h.WaitUntilAsync(() => h.DongleLog.Contains("I (100000) alicepc: HEAP_FREE_NOW")));
+
+        // The dongle's batch is seq 6..16 (11 events), but the first line (seq=6) was lost on the wire: the agent
+        // receives only seq 7..16. end carries first_seq=6|last_seq=16, so the gap is detectable.
+        for (var seq = 7; seq <= 16; seq++)
+        {
+            await h.Mock.SendLineAsync($"@A|JOURNAL|seq={seq}|t={100000 + (seq - 6) * 1000}|ev=WAKE|reason=cmd");
+        }
+
+        await h.Mock.SendLineAsync("@A|JOURNAL|end=1|first_seq=6|last_seq=16");
+        Assert.True(await h.WaitUntilAsync(() => h.Log.Contains("JOURNAL incomplete first=6 last=16 got=10")), h.Log.All);
+
+        // Incomplete: nothing is written to dongle.log and nothing is acknowledged, so the dongle keeps all 11 events
+        // and re-sends the whole batch (after its 10 s ACK timeout) instead of dropping seq=6.
+        await Task.Delay(300);
+        Assert.DoesNotContain(h.DongleLog.Lines, l => l.Contains("[JOURNAL]", StringComparison.Ordinal));
+        Assert.DoesNotContain("@A|JOURNAL|ACK", string.Join("\n", h.Mock.Received));
+        Assert.DoesNotContain("JOURNAL rx", h.Log.All);
+
+        // The dongle resends the full batch seq 6..16 with a new end (first_seq=6|last_seq=16): logged and ACKed now.
+        for (var seq = 6; seq <= 16; seq++)
+        {
+            await h.Mock.SendLineAsync($"@A|JOURNAL|seq={seq}|t={100000 + (seq - 6) * 1000}|ev=WAKE|reason=cmd");
+        }
+
+        await h.Mock.SendLineAsync("@A|JOURNAL|end=1|first_seq=6|last_seq=16");
+        Assert.True(await h.Mock.WaitForAsync(lines => lines.Contains("@A|JOURNAL|ACK|last_seq=16"), 4000),
+            string.Join("\n", h.Mock.Received));
+        Assert.True(
+            await h.WaitUntilAsync(() =>
+                h.DongleLog.Lines.Count(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)) == 11
+                && h.Log.Contains("JOURNAL rx count=11 last_seq=16")), h.DongleLog.All + "\n" + h.Log.All);
+
+        var lines = h.DongleLog.Lines.Where(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)).ToList();
+        Assert.Contains("seq=6 ev=WAKE reason=cmd", lines[0]);
+        Assert.Contains("seq=16 ev=WAKE reason=cmd", lines[10]);
+        Assert.True(lines.All(l => JournalLocalTime.IsMatch(l)), "every event must have a local-time stamp: " + string.Join("\n", lines));
+        // No duplicates: every seq of the batch appears exactly once.
+        for (var seq = 6; seq <= 16; seq++)
+        {
+            Assert.Equal(1, lines.Count(l => l.Contains($"seq={seq} ev=WAKE", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
+    public async Task Journal_OldEndMarkerWithoutFirstSeq_IsNotChecked_AndKeepsThePreviousBehaviour()
+    {
+        await using var h = await EngineHarness.StartAsync(configureMock: m => m.SendBootNoiseOnConnect = false);
+        Assert.True(await h.WaitUntilAsync(() => h.Engine.GetStatus().Connection.Connected), h.Log.All);
+
+        // Firmware 0.7.7 ends a batch with last_seq only. The seq gap (no seq=1) cannot be detected without first_seq,
+        // so the previous behaviour is kept: whatever arrived is logged and acknowledged by last_seq — no regression
+        // for the old firmware and no invented incompleteness warning.
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=2|t=1000|ev=WAKE");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=3|t=2000|ev=HID|key=SPACE");
+        await h.Mock.SendLineAsync("@A|JOURNAL|end=1|last_seq=3");
+
+        Assert.True(await h.Mock.WaitForAsync(lines => lines.Contains("@A|JOURNAL|ACK|last_seq=3"), 4000),
+            string.Join("\n", h.Mock.Received));
+        Assert.True(
+            await h.WaitUntilAsync(() =>
+                h.DongleLog.Lines.Count(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)) == 2
+                && h.Log.Contains("JOURNAL rx count=2 last_seq=3")), h.DongleLog.All + "\n" + h.Log.All);
+        Assert.DoesNotContain("JOURNAL incomplete", h.Log.All);
+        var lines = h.DongleLog.Lines.Where(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)).ToList();
+        Assert.Contains("seq=2 ev=WAKE", lines[0]);
+        Assert.Contains("seq=3 ev=HID key=SPACE", lines[1]);
+    }
+
+    [Fact]
+    public async Task Journal_DuplicateSeq_MakesTheBatchIncomplete_AndAnOutOfOrderCompleteBatchIsAccepted()
+    {
+        await using var h = await EngineHarness.StartAsync(configureMock: m => m.SendBootNoiseOnConnect = false);
+        Assert.True(await h.WaitUntilAsync(() => h.Engine.GetStatus().Connection.Connected), h.Log.All);
+
+        // first=6, last=8 promises three events (6, 7, 8), but the batch has 6, 7, 7: 3 events, yet a duplicate and a
+        // gap. Coverage — not only the count — is checked, so the batch is incomplete: no lines, no ACK.
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=6|t=100000|ev=WAKE|reason=cmd");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=7|t=105000|ev=WAKE|reason=cmd");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=7|t=106000|ev=WAKE|reason=cmd");
+        await h.Mock.SendLineAsync("@A|JOURNAL|end=1|first_seq=6|last_seq=8");
+
+        Assert.True(await h.WaitUntilAsync(() => h.Log.Contains("JOURNAL incomplete first=6 last=8 got=3")), h.Log.All);
+        await Task.Delay(300);
+        Assert.DoesNotContain(h.DongleLog.Lines, l => l.Contains("[JOURNAL]", StringComparison.Ordinal));
+        Assert.DoesNotContain("@A|JOURNAL|ACK", string.Join("\n", h.Mock.Received));
+
+        // A complete batch that arrives out of order covers every seq 6..8 exactly once: accepted, logged in wire order
+        // (no reordering invented) and acknowledged.
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=8|t=108000|ev=HID|sent=1|mounted=1|key=SPACE");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=6|t=100000|ev=ALICE_CMD|cmd=ON");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=7|t=105000|ev=WOL|sent=12|failed=0|retry=0");
+        await h.Mock.SendLineAsync("@A|JOURNAL|end=1|first_seq=6|last_seq=8");
+
+        Assert.True(await h.Mock.WaitForAsync(lines => lines.Contains("@A|JOURNAL|ACK|last_seq=8"), 4000),
+            string.Join("\n", h.Mock.Received));
+        Assert.True(
+            await h.WaitUntilAsync(() =>
+                h.DongleLog.Lines.Count(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)) == 3
+                && h.Log.Contains("JOURNAL rx count=3 last_seq=8")), h.DongleLog.All + "\n" + h.Log.All);
+        var lines = h.DongleLog.Lines.Where(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)).ToList();
+        Assert.Contains("seq=8 ev=HID sent=1 mounted=1 key=SPACE", lines[0]);
+        Assert.Contains("seq=6 ev=ALICE_CMD cmd=ON", lines[1]);
+        Assert.Contains("seq=7 ev=WOL sent=12 failed=0 retry=0", lines[2]);
+    }
+
+    [Fact]
+    public async Task Journal_IncompleteBatchInTheHandshake_IsDroppedWithoutAck_ThenTheFullBatchAfterAcceptIsAcked()
+    {
+        await using var h = await EngineHarness.StartAsync(configureMock: m =>
+        {
+            m.SendBootNoiseOnConnect = false;
+            m.JournalOnHello = new[]
+            {
+                "I (100000) alicepc: HEAP_FREE_NOW 1 reset=POWERON raw=1",
+                "@A|JOURNAL|seq=7|t=105000|ev=WOL|sent=12|failed=0|retry=0",
+                "@A|JOURNAL|seq=8|t=106000|ev=HID|sent=1|mounted=1|key=SPACE",
+                "@A|JOURNAL|end=1|first_seq=6|last_seq=8",
+            };
+        });
+        Assert.True(await h.WaitUntilAsync(() => h.Engine.GetStatus().Connection.Connected), h.Log.All);
+        Assert.True(await h.WaitUntilAsync(() => h.Log.Contains("JOURNAL incomplete first=6 last=8 got=2")), h.Log.All);
+
+        // Incomplete in the handshake window: nothing logged, no pending ACK is left behind, so nothing is sent after
+        // the channel is accepted; the dongle keeps the batch and will resend it.
+        await Task.Delay(300);
+        Assert.DoesNotContain(h.DongleLog.Lines, l => l.Contains("[JOURNAL]", StringComparison.Ordinal));
+        Assert.DoesNotContain("@A|JOURNAL|ACK", string.Join("\n", h.Mock.Received));
+        Assert.DoesNotContain("JOURNAL rx", h.Log.All);
+
+        // The dongle resends the full batch on the open channel: logged with local time and ACKed as usual.
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=6|t=100000|ev=ALICE_CMD|cmd=ON");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=7|t=105000|ev=WOL|sent=12|failed=0|retry=0");
+        await h.Mock.SendLineAsync("@A|JOURNAL|seq=8|t=106000|ev=HID|sent=1|mounted=1|key=SPACE");
+        await h.Mock.SendLineAsync("@A|JOURNAL|end=1|first_seq=6|last_seq=8");
+
+        Assert.True(await h.Mock.WaitForAsync(lines => lines.Contains("@A|JOURNAL|ACK|last_seq=8"), 4000),
+            string.Join("\n", h.Mock.Received));
+        Assert.True(
+            await h.WaitUntilAsync(() =>
+                h.DongleLog.Lines.Count(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)) == 3
+                && h.Log.Contains("JOURNAL rx count=3 last_seq=8")), h.DongleLog.All + "\n" + h.Log.All);
+        var lines = h.DongleLog.Lines.Where(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)).ToList();
+        Assert.Contains("seq=6 ev=ALICE_CMD cmd=ON", lines[0]);
+        Assert.Contains("seq=7 ev=WOL sent=12 failed=0 retry=0", lines[1]);
+        Assert.Contains("seq=8 ev=HID sent=1 mounted=1 key=SPACE", lines[2]);
+        Assert.True(lines.All(l => JournalLocalTime.IsMatch(l)), "every event must have a local-time stamp: " + string.Join("\n", lines));
+    }
+
+    [Fact]
+    public async Task Journal_FullBatchWithFirstSeqInTheHandshake_IsLoggedAndAckedAfterAccept()
+    {
+        await using var h = await EngineHarness.StartAsync(configureMock: m =>
+        {
+            m.SendBootNoiseOnConnect = false;
+            m.JournalOnHello = new[]
+            {
+                "I (100000) alicepc: HEAP_FREE_NOW 1 reset=POWERON raw=1",
+                "@A|JOURNAL|seq=10|t=100000|ev=ALICE_CMD|cmd=ON",
+                "@A|JOURNAL|seq=11|t=101000|ev=WAKE_START|reason=cmd|pending=1",
+                "@A|JOURNAL|end=1|first_seq=10|last_seq=11",
+            };
+        });
+        Assert.True(await h.WaitUntilAsync(() => h.Engine.GetStatus().Connection.Connected), h.Log.All);
+        Assert.True(await h.Mock.WaitForAsync(lines => lines.Contains("@A|JOURNAL|ACK|last_seq=11"), 4000),
+            string.Join("\n", h.Mock.Received));
+        Assert.True(
+            await h.WaitUntilAsync(() =>
+                h.DongleLog.Lines.Count(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)) == 2
+                && h.Log.Contains("JOURNAL rx count=2 last_seq=11")), h.DongleLog.All + "\n" + h.Log.All);
+        Assert.DoesNotContain("JOURNAL incomplete", h.Log.All);
+        var lines = h.DongleLog.Lines.Where(l => l.Contains("[JOURNAL]", StringComparison.Ordinal)).ToList();
+        Assert.Contains("seq=10 ev=ALICE_CMD cmd=ON", lines[0]);
+        Assert.Contains("seq=11 ev=WAKE_START reason=cmd pending=1", lines[1]);
+        Assert.True(lines.All(l => JournalLocalTime.IsMatch(l)), "every event must have a local-time stamp: " + string.Join("\n", lines));
     }
 
     private sealed class StrictFailingLogger : ILogger, ITryLogger

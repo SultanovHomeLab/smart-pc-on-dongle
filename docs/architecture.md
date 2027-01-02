@@ -2,7 +2,7 @@
 
 **Home Lab / Smart PC On Dongle** — DIY-комплект из USB-донгла (ESP32‑S3 Super Mini, Matter over Wi‑Fi) и Windows-агента **Smart PC** донгл будит ПК (Wake-on-LAN по Wi‑Fi/Ethernet и USB HID), выключает его (гибернация / сон / выключение по выбранному режиму) и передаёт в «Дом с Алисой» реальное состояние ПК.
 
-Актуально для **агента 0.7.14** и **прошивки 0.7.7**. Протокол — [protocol.md](protocol.md); выпуск обновлений — [updates.md](updates.md); ограничения — [known-issues.md](known-issues.md); решения — [adr/](adr).
+Актуально для **агента 0.7.15** и **прошивки 0.7.8**. Протокол — [protocol.md](protocol.md); выпуск обновлений — [updates.md](updates.md); ограничения — [known-issues.md](known-issues.md); решения — [adr/](adr).
 
 ## Компоненты
 
@@ -30,9 +30,10 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Matter:** собственный `DeviceInstanceInfoProvider` (Home Lab / Smart PC On Dongle), собственный `CommissionableDataProvider` (disc 1443, passcode 59371482), Vendor ID `0xFFF1`, Product ID `0x8001` — **тестовые** (DIY, не CSA); `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING` — BLE только на время сопряжения; управление сопряжением `@A|PAIR`/`@A|RESET` (0.6.0+), авто-окно 15 мин после сброса/прошивки «как новая».
 - **OTA:** два слота по 1,875 МБ (`ota_0` 0x20000, `ota_1` 0x200000), `otadata` 0x1A000; rollback + безусловная валидация через 15 с; приём по USB CDC (0.3.0+) и по AUTH-TCP/Wi‑Fi (0.7.0+); `@A|OTA|BEGIN/READY/DATA/ACK/END/OK/ABORT`; ошибки `@A|OTA|ERR|code=…`.
 - **Pairing-контроль:** `@A|PAIR` (GET/OPEN/CLOSE), `@A|RESET|PAIRING` (настройки/токен сохраняются), `@A|RESET|FULL` (только USB; «как из коробки»); OPEN/CLOSE в CHIP-задаче (0.7.3+); на сопряжённом `PAIR|OPEN` → `ERR|cmd=PAIR|reason=commissioned` (BLE уже выключен), пересопряжение — через `RESET|PAIRING`.
+- **0.7.8:** `end` журнала с `first_seq` (`@A|JOURNAL|end=1|first_seq=<n>|last_seq=<n>`) и выдача после `HELLO+STATE` (порядок `HELLO → STATE → JOURNAL`); агент 0.7.15 проверяет полноту батча по `first_seq` (неполный не пишется и не ACK-ится — донгл повторяет его по таймауту ACK 10 с) и после resume шлёт `HELLO|journal=1` (журнал после сна). Старый агент 0.7.14 игнорирует `first_seq`; с 0.7.7 — fallback без проверки.
 - **0.7.7:** повтор WOL в `pending` и кольцевой журнал последних 64 событий в RAM донгла (`@A|JOURNAL`/ACK; выдаётся только агенту с `journal=1` в `HELLO`; `t` — `esp_timer` мс; агент 0.7.14 пишет `[JOURNAL] <местное время> …` в `dongle.log`).
 - **0.7.6:** отключены тестовые опции Matter — `CONFIG_ENABLE_TEST_SETUP_PARAMS`, `CONFIG_TEST_EVENT_TRIGGER_ENABLED`, `CONFIG_USE_TEST_SERIAL_NUMBER=""` (гигиена/defense‑in‑depth); собственные параметры сопряжения/QR и функции ПК не менялись.
-- **Версия для Яндекса:** `PROJECT_VER_NUMBER` = major*100+minor*10+patch (0.7.7 → 77; 0.7.6 → 76; 0.7.5 → 75); `PROJECT_VER` — строка; `FW_REPORT` (0.7.4+) периодически сообщает `BasicInformation.SoftwareVersion` подписанному контроллеру; Яндекс кэширует карточку и обычно обновляет её после пересопряжения.
+- **Версия для Яндекса:** `PROJECT_VER_NUMBER` = major*100+minor*10+patch (0.7.8 → 78; 0.7.7 → 77; 0.7.6 → 76; 0.7.5 → 75); `PROJECT_VER` — строка; `FW_REPORT` (0.7.4+) периодически сообщает `BasicInformation.SoftwareVersion` подписанному контроллеру; Яндекс кэширует карточку и обычно обновляет её после пересопряжения.
 - **Flash (4 МБ):** `nvs` 0x9000/0x10000, `phy_init` 0x19000/0x1000, `otadata` 0x1A000/0x2000, `ota_0` 0x20000/0x1E0000, `ota_1` 0x200000/0x1E0000. Приложение ~1,5 МБ (app), полный образ ~1,68 МБ.
 
 ### Windows-агент (`agent/`)
@@ -41,8 +42,8 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Трей** (пользовательская сессия, автозапуск; 0.7.6: сворачивается по клику в панели задач): иконка состояния, меню, окно с вкладками **Статус / Сопряжение / Настройки / Настройки системы / Обновление**. Окно — WPF, RU/EN (язык системы или вручную), 100 %/125 % DPI. Иконка трея (0.7.13): плитка крупнее, белая кнопка питания целиком, статус — цветная кайма по контуру (зелёная/оранжевая/красная) вместо точки; `alicepc.ico`/wizard/окно не менялись.
 - **Обновления:** «Обновление» — текущие версии, автообновление (фиды `updates/agent.json`, `updates/firmware.json` на GitHub → файлы Setup/образов с RAW SourceCraft по ссылкам из фидов), «Проверить обновления», «Обновить агент», «Обновить прошивку», «Обновить из файла…» (офлайн), переустановка текущей версии, OTA по USB/Wi‑Fi, мастер «Прошить новую плату…» / «Восстановить мою плату…». Подробно — [updates.md](updates.md).
 - **Настройки системы (0.7.12):** блок «Пробуждение из полного выключения (S5)» (Wake on Magic Packet, **Enable PME**, адаптер разрешён будить, быстрый запуск; итог «Готово к S5: да/нет/неизвестно»; кнопки «Включить Wake on Magic Packet», «Включить Enable PME», **«Настроить пробуждение из S5»** — по подтверждению; рекомендации BIOS); действия кнопок/крышки с учётом наличия `PNP0C0C`/`PNP0C0E`/`PNP0C0D` (алиас `SBUTTONACTION`, действие 4 «Отключить дисплей», «Показать настройки кнопок» при скрытых `SUB_BUTTONS`); совместимость Windows 10/11 — primary → fallback: GUID → реестр → алиасы `powercfg`, keyword‑варианты NIC, PowerShell → реестр+netsh, WMI → CIM, честный статус «неизвестно».
-- **Данные:** `C:\ProgramData\SmartPC\config.json` (v3: язык, задержка, WOL/HID/COM, `wifi` с токеном), `logs\agent.log`, `logs\dongle.log`; `tray.log` — `%LOCALAPPDATA%\SmartPC\logs\tray.log` (или `C:\ProgramData\SmartPC\logs\tray.log`, если трей запущен с повышенными правами).
-- **Установщик:** Inno Setup, self-contained .NET 8 win-x64 (single-file `SmartPC.exe`), офлайн; в `SmartPC.exe` встроены полный образ прошивки (0.7.7 для 0.7.14) и QR сопряжения; тихая установка `/VERYSILENT` запускает трей (0.7.6+); in-place upgrade 0.5.x→… сохраняет данные; миграция с `AlicePC` 0.4.x не поддерживается.
+- **Данные:** `C:\ProgramData\SmartPC\config.json` (v3: язык, задержка, WOL/HID/COM, `wifi` с токеном), `logs\agent.log`, `logs\dongle.log`; `tray.log` — `%LOCALAPPDATA%\SmartPC\logs\tray.log` (или `C:\ProgramData\SmartPC\logs\tray.log`, если трей запущен с повышенными правами). В `dongle.log` — строки `[JOURNAL]` журнала донгла (0.7.14+); после resume агент 0.7.15 шлёт `HELLO` заново (`HELLO_TX reason=system_resume`).
+- **Установщик:** Inno Setup, self-contained .NET 8 win-x64 (single-file `SmartPC.exe`), офлайн; в `SmartPC.exe` встроены полный образ прошивки (0.7.8 для 0.7.15) и QR сопряжения; тихая установка `/VERYSILENT` запускает трей (0.7.6+); in-place upgrade 0.5.x→… сохраняет данные; миграция с `AlicePC` 0.4.x не поддерживается.
 
 ## Потоки данных
 
@@ -67,7 +68,7 @@ ESP32‑S3 Super Mini 4 МБ  ──USB CDC + HID──►  Windows-агент �
 - **Прошивка:** `scripts/env_idf.ps1` (ESP-IDF 5.5.5 в `tools/`, инструменты в `tools/espressif`), `idf.py -C firmware/alice_idf build`, `scripts/build_firmware_full.py` → `releases/firmware-<ver>/` (app/full/bootloader/partition_table/manifest/SHA256SUMS), `scripts/ota_release_selftest.py --release-dir …`. Компоненты esp-matter 1.5.1 / esp_tinyusb 2.4.0 — managed, по `main/idf_component.yml` и `dependencies.lock`; `managed_components/` не коммитится.
 - **Агент:** .NET 8 SDK, `tools\dotnet8\dotnet.exe test agent\tests\AlicePC.Tests\AlicePC.Tests.csproj -c Release`, `agent/build.ps1` (self-contained publish + Inno Setup) → `output\agent_release_<ver>\`; лог сборки `output\agent_build.log`. Требуется Inno Setup 6.
 - **Публикация:** бинарники — в `releases/agent-<ver>/` и `releases/firmware-<ver>/`; фиды — `updates/agent.json`, `updates/firmware.json`; git-коммит и тег `v<agent-ver>`; push — вручную (см. [PUBLISH_CHECKLIST.md](../PUBLISH_CHECKLIST.md)). `output/` — локальные артефакты сборки, в репозиторий не входит.
-- **Версии:** агент и прошивка версионируются независимо; в репозитории — актуальная пара (сейчас агент 0.7.14 + прошивка 0.7.7), история — в [CHANGELOG.md](../CHANGELOG.md).
+- **Версии:** агент и прошивка версионируются независимо; в репозитории — актуальная пара (сейчас агент 0.7.15 + прошивка 0.7.8), история — в [CHANGELOG.md](../CHANGELOG.md).
 
 ## Архитектурные решения
 

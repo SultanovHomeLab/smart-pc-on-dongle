@@ -542,7 +542,26 @@ public sealed class AgentEngine : IAsyncDisposable
             _lastHeartbeatUtc = DateTime.UtcNow;
             if (_channel != null)
             {
-                SendStateLocked(true, "system_resume");
+                if (SendStateLocked(true, "system_resume"))
+                {
+                    // v0.7.15: the USB link may be re-enumerated while the PC sleeps and the dongle's
+                    // firmware drops its journal capability when the USB link is unmounted (0.7.7 journalPollUsb).
+                    // This process survives the sleep with the same channel and normally sends only STATE ON, so the
+                    // dongle never sees a new HELLO and keeps the events of the sleep in RAM unserved. Re-send HELLO
+                    // (it carries journal=1) after STATE ON: the dongle re-arms the capability for the current USB
+                    // epoch and flushes the journal, with AGENT_STATE ON already recorded for this resume. A reconnect
+                    // (channel null or a failed write) sends HELLO in its handshake anyway. A repeated Resume
+                    // notification is harmless: the dongle re-arms the capability and skips a batch that is already
+                    // waiting for our ACK (it does not send it twice).
+                    if (SendLine(ProtocolOut.Hello(_options.AgentVersion)))
+                    {
+                        _log.Info("HELLO_TX reason=system_resume");
+                    }
+                    else
+                    {
+                        _log.Warn("HELLO_TX reason=system_resume failed (write error); reconnect will re-send HELLO");
+                    }
+                }
             }
             else
             {
@@ -1488,18 +1507,20 @@ public sealed class AgentEngine : IAsyncDisposable
     /// collected until the end marker; then the whole batch is written to dongle.log ([JOURNAL] + the event's LOCAL
     /// time from the dongle uptime and the boot anchor, or t=&lt;ms&gt;ms honestly when there is no anchor) and only after
     /// that acknowledged with @A|JOURNAL|ACK|last_seq=N on the same channel. Malformed frames/garbage and a batch that
-    /// could not be fully logged are never acknowledged (the dongle keeps the journal and retries later).</summary>
+    /// could not be fully logged are never acknowledged (the dongle keeps the journal and retries later).
+    /// v0.7.15: an end marker of firmware 0.7.8+ also carries first_seq; a batch that does not cover every
+    /// seq from first_seq to last_seq exactly once is dropped unlogged and unacknowledged (the dongle re-sends it).</summary>
     private void HandleJournal(ProtocolMessage message, bool allowAck = true)
     {
-        if (DongleJournal.TryParseEnd(message, out var lastSeq))
+        if (DongleJournal.TryParseEnd(message, out var lastSeq, out var firstSeq))
         {
-            CompleteJournalBatch(lastSeq, allowAck);
+            CompleteJournalBatch(lastSeq, firstSeq, allowAck);
             return;
         }
 
         if (!DongleJournal.TryParseEvent(message, out var journalEvent))
         {
-            _log.Warn($"RX JOURNAL frame ignored (not a valid event nor end=1|last_seq=N): {message.Raw}");
+            _log.Warn($"RX JOURNAL frame ignored (not a valid event nor end=1|first_seq=N|last_seq=N): {message.Raw}");
             return;
         }
 
@@ -1531,7 +1552,7 @@ public sealed class AgentEngine : IAsyncDisposable
         }
     }
 
-    private void CompleteJournalBatch(long lastSeq, bool allowAck)
+    private void CompleteJournalBatch(long lastSeq, long? firstSeq, bool allowAck)
     {
         JournalEvent[] batch;
         bool overflow;
@@ -1547,6 +1568,37 @@ public sealed class AgentEngine : IAsyncDisposable
         {
             _log.Warn($"JOURNAL batch ignored (too many events); last_seq={lastSeq} not acknowledged");
             return;
+        }
+
+        // v0.7.15: firmware 0.7.8+ names the first seq of the batch in the end marker. The batch is accepted
+        // only if it covers every seq from first_seq to last_seq exactly once — no gaps, no duplicates (the order does
+        // not matter). A lost event (e.g. the first line of the batch lost on the wire during the USB remount after
+        // sleep) makes the batch incomplete: nothing is written to dongle.log and nothing is acknowledged, the batch
+        // buffer is already cleared here, and the dongle keeps the journal and re-sends the whole batch with a new
+        // first_seq/last_seq end after its ACK timeout. An end without first_seq (0.7.7, older) cannot be verified:
+        // the previous behaviour is kept for it.
+        if (firstSeq is long first)
+        {
+            var expected = lastSeq - first + 1;
+            var complete = expected == batch.Length;
+            if (complete)
+            {
+                var seqs = batch.Select(e => e.Seq).OrderBy(s => s).ToArray();
+                for (var i = 0; i < seqs.Length; i++)
+                {
+                    if (seqs[i] != first + i)
+                    {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!complete)
+            {
+                _log.Warn($"JOURNAL incomplete first={first} last={lastSeq} got={batch.Length}");
+                return;
+            }
         }
 
         var written = 0;

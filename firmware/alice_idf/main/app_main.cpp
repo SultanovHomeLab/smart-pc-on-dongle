@@ -1186,9 +1186,12 @@ static void journalDeliver()
     gJournalState = kJournalWaitAck;
     gJournalBatchSentMs = now;
     portEXIT_CRITICAL(&gJournalMux);
-    char endLine[64];
-    snprintf(endLine, sizeof(endLine), "@A|JOURNAL|end=1|last_seq=%lu",
-             static_cast<unsigned long>(lastSeq));
+    // 0.7.8: first_seq — seq первой записи батча (firstSeq). Агент 0.7.15
+    // проверяет полноту/непрерывность seq first_seq..last_seq и при пропуске не ACK-ит
+    // (старый агент 0.7.14 лишнее поле игнорирует; last_seq — как раньше).
+    char endLine[96];
+    snprintf(endLine, sizeof(endLine), "@A|JOURNAL|end=1|first_seq=%lu|last_seq=%lu",
+             static_cast<unsigned long>(firstSeq), static_cast<unsigned long>(lastSeq));
     bool endOk = false;
     abortReason = "send_failed";
     for (int attempt = 0; attempt < 10 && !endOk; ++attempt) {
@@ -2231,9 +2234,14 @@ static void agentHandleProtocolLineEx(char *line, AgentLinkSource src)
                 journalCap = (strcmp(j, "1") == 0);
             }
         }
-        journalHandleHello(src == AGENT_SRC_USB, journalCap);
         agentSendHello();
         agentSendState();
+        // 0.7.8: сначала отвечаем HELLO+STATE, и только затем выставляем
+        // capability и запускаем выдачу (journalHandleHello/notify). Иначе JOURNAL мог
+        // попасть в канал раньше HELLO/STATE (гонка handshake) и первая строка терялась
+        // у агента после reconnect/resume; теперь порядок в TX-очереди: HELLO → STATE →
+        // JOURNAL, без таймеров/задержек.
+        journalHandleHello(src == AGENT_SRC_USB, journalCap);
     } else if (strcmp(cmd, "GET") == 0) {
         // Диагностика: свободный heap после старта (ранние CDC-логи при
         // переподключении USB теряются, поэтому по GET видно фактический heap).

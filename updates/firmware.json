@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
   "product": "Smart PC On Dongle",
-  "version": "0.7.6",
-  "fwVersionNumber": 76,
+  "version": "0.7.7",
+  "fwVersionNumber": 77,
   "minVersion": "0.3.0",
   "channel": "stable",
-  "releasedAt": "2027-01-01T18:39:47Z",
-  "notes": "Тестовые опции Matter отключены: test setup params, Test Event Trigger с ключом по умолчанию и тестовый серийный номер. Сопряжение, QR и функции ПК не менялись.",
-  "size": 1678112,
-  "sha256": "85fa64d14f5c8a94984662eca21612b97a068afe361bc445ece84f9f199d4262",
-  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/1979726ebdf4902b9ce721a1bb972b46981c3f55/releases/firmware-0.7.6/smartpc-full-0.7.6.bin",
-  "app_size": 1547040,
-  "app_sha256": "b1d2e6c0bb6ed0a92977166bc045e0d995cc6d3ddd303f1028e4c484f7a6a746",
-  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/1979726ebdf4902b9ce721a1bb972b46981c3f55/releases/firmware-0.7.6/smartpc-0.7.6.bin",
+  "releasedAt": "2027-01-02T08:32:24Z",
+  "notes": "Пробуждение из гибернации: повтор WOL каждые ~10 с до подтверждения (HID/пробел — один раз). Кольцевой журнал событий донгла (последние 64) с выдачей агенту 0.7.14 по @A|JOURNAL и очисткой после ACK; доступен после сна/отсутствия связи. Прочие функции без изменений.",
+  "size": 1683952,
+  "sha256": "7c32f2b7a4d8907219a075de8ffe287ffb49ebcc854e149117a0881e73863334",
+  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/420f3c6f66a630e31de877eefb085471f5cabc3d/releases/firmware-0.7.7/smartpc-full-0.7.7.bin",
+  "app_size": 1552880,
+  "app_sha256": "f7abbed37b3d6f6d9d6543fe34a21884a749b865e00f91b87a973307af5840f3",
+  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/420f3c6f66a630e31de877eefb085471f5cabc3d/releases/firmware-0.7.7/smartpc-0.7.7.bin",
   "segments": [
     {
       "name": "bootloader",
@@ -29,8 +29,8 @@
     {
       "name": "app",
       "offset": 131072,
-      "size": 1547040,
-      "sha256": "b1d2e6c0bb6ed0a92977166bc045e0d995cc6d3ddd303f1028e4c484f7a6a746"
+      "size": 1552880,
+      "sha256": "f7abbed37b3d6f6d9d6543fe34a21884a749b865e00f91b87a973307af5840f3"
     }
   ],
   "ota": {

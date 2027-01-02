@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.13",
-  "releasedAt": "2027-01-01T19:01:55Z",
-  "notes": "Прошивка донгла 0.7.6 (встроена): отключены тестовые опции Matter — test setup params, Test Event Trigger с ключом по умолчанию и тестовый серийный номер; QR/сопряжение и функции ПК не менялись. Иконка трея: крупнее плитка, статус — цветная кайма (зелёная/оранжевая/красная) вместо точки. Тесты: 775/775.",
-  "setup_url": "https://sourcecraft.dev/api/attachments/158985775583642121",
-  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.13/SmartPC-Setup-0.7.13.exe",
-  "setup_size": 62887265,
-  "setup_sha256": "c42ee89a0e7a1b3c90faa09e2559fb433a26efcc3f7653e5962f38e224fb23bb",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/1979726ebdf4902b9ce721a1bb972b46981c3f55/releases/agent-0.7.13/SmartPC.exe",
-  "exe_size": 67576673,
-  "exe_sha256": "36796347d9ac7ec3b7b97ce9ae671d3b113da2b5ac4e009c05b7ef977e61e626"
+  "version": "0.7.14",
+  "releasedAt": "2027-01-02T09:02:24Z",
+  "notes": "Прошивка донгла 0.7.7 (встроена): при пробуждении WOL повторяется каждые ~10 с до подтверждения (HID/пробел — один раз); кольцевой журнал событий донгла (последние 64) с выдачей агенту и очисткой после ACK. Агент принимает журнал в dongle.log с местным временем, в т.ч. в окне handshake; ACK только после подтверждённой записи. Тесты: 810/810.",
+  "setup_url": "https://sourcecraft.dev/api/attachments/159070412343379065",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.14/SmartPC-Setup-0.7.14.exe",
+  "setup_size": 62900731,
+  "setup_sha256": "6b94ebc570e92bd5146dbb69808ca9aa1da38254bd3115cf1ddaf894a572ef52",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/420f3c6f66a630e31de877eefb085471f5cabc3d/releases/agent-0.7.14/SmartPC.exe",
+  "exe_size": 67584010,
+  "exe_sha256": "e51c71d7cc82d1f6d3b9751589e1ad3ee4b02a9058332b171500cb5126c2fdd3"
 }

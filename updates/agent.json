@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.15",
-  "releasedAt": "2027-01-02T09:50:03Z",
-  "notes": "Прошивка донгла 0.7.8 (встроена): журнал после сна — агент переотправляет HELLO после resume; end содержит first_seq, неполный батч не подтверждается и переотправляется донглом; повтор WOL и кольцо — как в 0.7.7. Тесты: 820/820.",
-  "setup_url": "https://sourcecraft.dev/api/attachments/159075206919404425",
-  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.15/SmartPC-Setup-0.7.15.exe",
-  "setup_size": 62904942,
-  "setup_sha256": "f497cc56dfcefc485057101ea9f58312b6095f1981ec5d6379c19282c2d37741",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/d4329209fdce4303d90be57f8edc0b6568fa0346/releases/agent-0.7.15/SmartPC.exe",
-  "exe_size": 67584531,
-  "exe_sha256": "aa69880e8fef8465316ab220ee7789917a0f858a900b1f0a641a9c0986fd4bc6"
+  "version": "0.7.16",
+  "releasedAt": "2027-01-02T11:50:26Z",
+  "notes": "Автосохранение настроек: кнопки «Сохранить» и «Закрыть» убраны, переключатели/списки/числа применяются сразу (~0,45 с), текст — через ~0,85 с или при уходе из поля; статус только на вкладке «Настройки»; ошибки проверки показываются на месте; закрытие и выход из трея дожимают сохранение; повтор после сбоя 1→2→5 с. Прошивка 0.7.8 (встроена) без изменений. Тесты: 852/852.",
+  "setup_url": "https://sourcecraft.dev/api/attachments/159087323642903433",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.16/SmartPC-Setup-0.7.16.exe",
+  "setup_size": 62916577,
+  "setup_sha256": "543e3c2e3f34fbfc6ecacabd91441347487c1ad913e0b0922229b06c8e644de5",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/5734aa21388f46355c99d4b80e691569f71bd313/releases/agent-0.7.16/SmartPC.exe",
+  "exe_size": 67589624,
+  "exe_sha256": "99a2688a0e3ce1150a934dfe8c6f598bd9ea45d3a56b95ced65b905a6dd4cf00"
 }

@@ -8,7 +8,7 @@ namespace AlicePC.Firmware;
 /// <summary>
 /// v0.3.3 ("Flash a new board"): the firmware image, manifest and Matter pairing QR embedded into
 /// AlicePC.Core (and therefore into SmartPC.exe) as resources, so a brand-new board can be provisioned fully
-/// offline. Built-in image = the current full release; for the 0.7.15 agent it is the Smart PC On Dongle 0.7.8
+/// offline. Built-in image = the current full release; for the 0.7.16 agent it is the Smart PC On Dongle 0.7.8
 /// (release files smartpc-*; fwVersionNumber=78, so Yandex shows "78"), bootloader + partition table + app;
 /// NVS/otadata are NOT included and are never
 /// written by the flasher.

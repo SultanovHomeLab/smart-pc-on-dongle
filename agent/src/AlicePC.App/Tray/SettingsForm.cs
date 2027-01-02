@@ -67,6 +67,15 @@ internal sealed class SettingsForm : Form
     private readonly bool _mockFlash;
     private readonly string? _mockFlashScenario;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 800 };
+    // v0.7.16: the Settings tab saves automatically (no Save button, no shared footer). _autosave owns the
+    // form revision / dirty / saving state (SettingsAutosaveRules in AlicePC.Core); _autosaveTimer is the debounce.
+    private readonly SettingsAutosaveState _autosave = new();
+    private readonly System.Windows.Forms.Timer _autosaveTimer = new();
+    private Task<bool>? _saveInFlightTask;
+    private bool _closingInProgress;
+    // v0.7.16 (review m1): the last autosave pass saw the service/config unavailable and is waiting for it;
+    // RefreshStatusAsync restarts the save promptly (with a fresh backoff) when the service is back.
+    private bool _autosaveAwaitingService;
 
     private AgentConfig _config = AgentConfig.CreateDefault();
     private AgentStatus? _status;
@@ -74,7 +83,6 @@ internal sealed class SettingsForm : Form
     private string _lang = L10n.English;
     private bool _built;
     private bool _loading = true;
-    private bool _dirty;
     private bool _allowClose;
     private bool _busy;
     private bool _configFromService;
@@ -104,8 +112,6 @@ internal sealed class SettingsForm : Form
     private TabPage _pageSystem = null!;
     private TabPage _pageUpdate = null!;
     private Label _lblSaveState = null!;
-    private Button _btnSave = null!;
-    private Button _btnClose = null!;
 
     // status tab
     private Label _lblConnection = null!;
@@ -307,6 +313,13 @@ internal sealed class SettingsForm : Form
         DoubleBuffered = true;
 
         _timer.Tick += async (_, _) => await RefreshStatusAsync();
+        // v0.7.16: the autosave debounce timer (the delay is chosen per changed field in MarkDirty).
+        _autosaveTimer.Interval = SettingsAutosaveRules.ImmediateDelayMs;
+        _autosaveTimer.Tick += async (_, _) =>
+        {
+            _autosaveTimer.Stop();
+            await RunAutosaveAsync();
+        };
         // v0.7.3: minimizing the window dismisses the finished-OTA progress line; restoring it does not
         // bring the result back (only a run that is actually in progress is shown again).
         Resize += (_, _) =>
@@ -395,8 +408,41 @@ internal sealed class SettingsForm : Form
 
     public void ForceClose()
     {
+        _autosaveTimer.Stop();
         _allowClose = true;
         Close();
+    }
+
+    /// <summary>v0.7.16: the tray "Exit" path (TrayAppContext.ExitApp) asks the form to save its pending valid
+    /// edits before the process leaves — ForceClose itself bypasses OnFormClosing. Waits for an in-flight request and
+    /// saves the latest state again when needed. Returns false when the pending input is invalid, the service is
+    /// unavailable or a save fails; the caller still exits (an explicit tray exit) and logs the outcome. The caller
+    /// bounds the wait so a dead service cannot hang the tray; a request still in flight after ForceClose is ignored
+    /// (SaveConfigCoreAsync checks _allowClose / IsDisposed before touching the UI).</summary>
+    public async Task<bool> FlushPendingForExitAsync()
+    {
+        if (!_built || IsDisposed || (!_autosave.Dirty && _saveInFlightTask is not { IsCompleted: false }))
+        {
+            return true;
+        }
+
+        _autosaveTimer.Stop();
+        _closingInProgress = true;
+        _busy = true;
+        UpdateEnabledState();
+        try
+        {
+            return await FlushAllPendingSavesAsync();
+        }
+        finally
+        {
+            _closingInProgress = false;
+            _busy = false;
+            if (!IsDisposed)
+            {
+                UpdateEnabledState();
+            }
+        }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -404,61 +450,94 @@ internal sealed class SettingsForm : Form
         base.OnFormClosing(e);
         if (e.CloseReason is CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing)
         {
+            _autosaveTimer.Stop();
             return;
         }
 
-        if (_allowClose || !_dirty || !_built)
+        if (_allowClose || !_built)
         {
+            _autosaveTimer.Stop();
+            return;
+        }
+
+        // v0.7.16: the window has no "Save"/"Close" buttons — it is closed with the X button / Alt+F4 (or
+        // the tray "Exit"). Pending valid edits are saved first (waiting for a request already in flight, then saving
+        // the latest state); only when saving is impossible right now (invalid input, service unavailable, another
+        // action is running) the user is asked whether to stay (default) or close without saving.
+        var decision = SettingsAutosaveRules.CloseDecision(_autosave.Dirty, _busy, _serviceAvailable, _configFromService);
+        if (decision == SettingsCloseDecision.Close)
+        {
+            _autosaveTimer.Stop();
             return;
         }
 
         e.Cancel = true;
-        ShowUnsavedDialog();
-    }
-
-    private async void ShowUnsavedDialog()
-    {
-        var canSave = _serviceAvailable && _configFromService && !_busy;
-        if (!canSave)
+        if (_closingInProgress)
         {
-            var choice = DialogForm.Show(
-                this,
-                T("dialog.title"),
-                T("dialog.unsaved"),
-                new[] { new DialogChoice(T("dialog.closeWithoutSaving"), Primary: true), new DialogChoice(T("dialog.stay"), Cancel: true) },
-                defaultIndex: 1);
-            if (choice == 0)
-            {
-                _allowClose = true;
-                Close();
-            }
-
             return;
         }
 
-        var index = DialogForm.Show(
-            this,
-            T("dialog.title"),
-            T("dialog.unsaved"),
-            new[]
-            {
-                new DialogChoice(T("settings.buttons.save"), Primary: true),
-                new DialogChoice(T("dialog.closeWithoutSaving")),
-                new DialogChoice(T("dialog.stay"), Cancel: true),
-            },
-            defaultIndex: 2);
-        if (index == 0)
+        _closingInProgress = true;
+        _ = CloseAfterAutosaveAsync(decision);
+    }
+
+    /// <summary>v0.7.16: the close handler: wait for the in-flight save, save the latest valid state, then
+    /// close. When that is not possible the existing dialog is shown with "Stay" (default) and "Close without saving"
+    /// — there is no "Save" button in the dialog (the window has no Save button at all any more).</summary>
+    private async Task CloseAfterAutosaveAsync(SettingsCloseDecision decision)
+    {
+        var saved = false;
+        if (decision == SettingsCloseDecision.FlushThenClose)
         {
-            if (await SaveAsync())
+            _autosaveTimer.Stop();
+            // The rest of the form is disabled while the close-time save is in flight (the focused control stays
+            // enabled by BusyFocusRules). A change made there is still tracked (MarkDirty bumps the revision); no
+            // separate timer is armed during the flush, and FlushAllPendingSavesAsync re-checks the revision (a
+            // Superseded request leaves the state dirty) so the latest state is saved before the window closes.
+            _busy = true;
+            UpdateEnabledState();
+            try
             {
-                _allowClose = true;
-                Close();
+                saved = await FlushAllPendingSavesAsync() && !_autosave.Dirty;
+            }
+            finally
+            {
+                _busy = false;
+                if (!IsDisposed)
+                {
+                    UpdateEnabledState();
+                }
             }
         }
-        else if (index == 1)
+
+        _closingInProgress = false;
+        if (saved)
         {
             _allowClose = true;
             Close();
+            return;
+        }
+
+        var choice = DialogForm.Show(
+            this,
+            T("dialog.title"),
+            T("dialog.unsaved"),
+            new[] { new DialogChoice(T("dialog.closeWithoutSaving"), Primary: true), new DialogChoice(T("dialog.stay"), Cancel: true) },
+            defaultIndex: 1);
+        if (choice == 0)
+        {
+            _autosaveTimer.Stop();
+            _autosave.Discard();
+            _allowClose = true;
+            Close();
+            return;
+        }
+
+        // Stay: keep the pending edits so they are not lost; the autosave retries once the input is fixed / the service
+        // is back (or the user edits again).
+        if (_autosave.Dirty)
+        {
+            ScheduleAutosave(SettingsAutosaveRules.ImmediateDelayMs);
         }
     }
 
@@ -561,7 +640,7 @@ internal sealed class SettingsForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 3,
             Padding = new Padding(16, 8, 16, 8),
             BackColor = Color.White,
             Margin = new Padding(0),
@@ -570,7 +649,6 @@ internal sealed class SettingsForm : Form
         _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
         _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
         Controls.Add(_root);
 
         // header
@@ -669,6 +747,10 @@ internal sealed class SettingsForm : Form
         _pageStatus = CreatePage(T("tab.status"));
         _pagePairing = CreatePage(T("tab.pairing"));
         _pageSettings = CreatePage(T("tab.settings"));
+        // v0.7.16: the window has no footer any more (no Save / Close buttons). The autosave status is part
+        // of the Settings tab: the tab page hosts a scrollable content panel plus a fixed status row (BuildSettingsPage).
+        _pageSettings.AutoScroll = false;
+        _pageSettings.Padding = new Padding(0);
         _pageSystem = CreatePage(T("tab.system"));
         _pageUpdate = CreatePage(T("tab.update"));
         _tabs.TabPages.Add(_pageStatus);
@@ -677,28 +759,6 @@ internal sealed class SettingsForm : Form
         _tabs.TabPages.Add(_pageSystem);
         _tabs.TabPages.Add(_pageUpdate);
         _root.Controls.Add(_tabs, 0, 2);
-
-        // footer (always visible): save state + Save/Close
-        var footer = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Color.White, Height = 52 };
-        _lblSaveState = new Label
-        {
-            Font = UiTheme.Font,
-            ForeColor = UiTheme.Good,
-            AutoSize = false,
-            Location = new Point(MarginX, 18),
-            Size = new Size(520, 24),
-            BackColor = Color.White,
-        };
-        footer.Controls.Add(_lblSaveState);
-        _btnSave = CreateButton(T("settings.buttons.save"), primary: true, fixedWidth: 140);
-        _btnSave.Location = new Point(PageWidth - 24 - 120 - 10 - 140, 10);
-        _btnSave.Click += async (_, _) => await SaveAsync();
-        footer.Controls.Add(_btnSave);
-        _btnClose = CreateButton(T("settings.buttons.close"), primary: false, fixedWidth: 120);
-        _btnClose.Location = new Point(PageWidth - 24 - 120, 10);
-        _btnClose.Click += (_, _) => Close();
-        footer.Controls.Add(_btnClose);
-        _root.Controls.Add(footer, 0, 3);
 
         BuildStatusPage();
         BuildPairingPage();
@@ -2064,9 +2124,48 @@ internal sealed class SettingsForm : Form
 
     private void BuildSettingsPage()
     {
-        var page = _pageSettings;
-        page.SuspendLayout();
-        page.Controls.Clear();
+        var outer = _pageSettings;
+        outer.SuspendLayout();
+        outer.Controls.Clear();
+
+        // v0.7.16: the autosave status is part of the Settings tab only — a fixed row under the scrollable
+        // form, so it is visible while editing any field and does not exist on the other tabs. There is no shared
+        // footer and no "Save" / "Close" button in the window (closing is the caption X / Alt+F4).
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            BackColor = Color.White,
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+        var page = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BackColor = Color.White,
+            Margin = new Padding(0),
+            Padding = new Padding(MarginX, 12, MarginX, 12),
+        };
+        _lblSaveState = new Label
+        {
+            Dock = DockStyle.Fill,
+            Font = UiTheme.Font,
+            ForeColor = UiTheme.Muted,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Color.White,
+            Padding = new Padding(MarginX, 0, MarginX, 0),
+            Margin = new Padding(0),
+            Text = T("settings.autosaveHint"),
+        };
+        layout.Controls.Add(page, 0, 0);
+        layout.Controls.Add(_lblSaveState, 0, 1);
+        outer.Controls.Add(layout);
         var x = MarginX;
         var y = 12;
 
@@ -2105,7 +2204,7 @@ internal sealed class SettingsForm : Form
             Text = _config.Port.Name,
             Enabled = _config.Port.Mode == "manual",
         };
-        _txtPort.TextChanged += (_, _) => MarkDirty();
+        WireAutosaveText(_txtPort);
         page.Controls.Add(_txtPort);
         y += 34;
         var autoHint = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("settings.connection.autoHint"), UiTheme.FontSmall, UiTheme.Muted);
@@ -2152,7 +2251,7 @@ internal sealed class SettingsForm : Form
             PlaceholderText = T("wifi.hostPlaceholder"),
             Text = _config.Wifi.Host,
         };
-        _txtWifiHost.TextChanged += (_, _) => MarkDirty();
+        WireAutosaveText(_txtWifiHost);
         page.Controls.Add(_txtWifiHost);
         AddInlineLabel(page, x + 530, y + 4, 60, T("wifi.port"), UiTheme.Font, UiTheme.Text);
         _txtWifiPort = new TextBox
@@ -2165,7 +2264,7 @@ internal sealed class SettingsForm : Form
             TextAlign = HorizontalAlignment.Center,
             Text = _config.Wifi.Port.ToString(CultureInfo.InvariantCulture),
         };
-        _txtWifiPort.TextChanged += (_, _) => MarkDirty();
+        WireAutosaveText(_txtWifiPort);
         page.Controls.Add(_txtWifiPort);
         y += 34;
         var wifiHostHint = AddWrappedLabel(page, new Point(x, y), ContentWidth, T("wifi.hostHint"), UiTheme.FontSmall, UiTheme.Muted);
@@ -2254,7 +2353,7 @@ internal sealed class SettingsForm : Form
             BorderStyle = BorderStyle.FixedSingle,
             MaxLength = 32,
         };
-        _txtMac.TextChanged += (_, _) => MarkDirty();
+        WireAutosaveText(_txtMac, normalizeMac: true);
         page.Controls.Add(_txtMac);
         _btnDetectMac = CreateButton(T("settings.wol.auto"), primary: false);
         _btnDetectMac.Location = new Point(x + 434, y - 2);
@@ -2391,6 +2490,7 @@ internal sealed class SettingsForm : Form
 
         page.AutoScrollMinSize = new Size(0, y + 12);
         page.ResumeLayout(true);
+        outer.ResumeLayout(true);
     }
 
     // ------------------------------------------------------------------ Update tab (firmware updater, v0.3.0)
@@ -3146,8 +3246,13 @@ internal sealed class SettingsForm : Form
         try
         {
             var response = await _pipe.GetStatusAsync();
+            var wasServiceAvailable = _serviceAvailable;
             _status = response?.Ok == true ? response.Status : null;
             _serviceAvailable = _status != null && _configFromService;
+            // v0.7.16 (review m1): the service may have come back (the unavailable -> available edge, or the
+            // autosave was waiting for it) — with pending edits, save promptly instead of leaving the red status
+            // until the next edit.
+            ResumeAutosaveAfterServiceRecovery(wasServiceAvailable);
             // v0.3.0: reflect an OTA session even if it was started by another client (or show its final state);
             // the tray's own polling loop (PollOtaAsync) handles progress/dialog when this window started the update.
             if (!_otaPolling && (_otaStatus?.InProgress == true || _tabs.SelectedTab == _pageUpdate))
@@ -3561,7 +3666,6 @@ internal sealed class SettingsForm : Form
         var editableIdle = ConfigEditableIdle;
         var serviceActions = _serviceAvailable && _configFromService && !_busy;
         var serviceActionsIdle = _serviceAvailable && _configFromService;
-        SetEnabled(_btnSave, serviceActions, serviceActionsIdle);
         SetEnabled(_btnTestWol, serviceActions, serviceActionsIdle);
         SetEnabled(_btnCancelAction, serviceActions && _status?.Agent?.ScheduledAction != null, serviceActionsIdle && _status?.Agent?.ScheduledAction != null);
 
@@ -3621,17 +3725,79 @@ internal sealed class SettingsForm : Form
         }
     }
 
-    private void MarkDirty()
+    /// <summary>v0.7.16: a Settings field changed. The change bumps the form revision (latest wins), shows
+    /// the muted "Saving..." state and arms the debounce: switches/lists/numbers ~450 ms, text fields ~850 ms. A text
+    /// field also commits immediately on Leave / Enter. Nothing here blocks the window or opens a dialog; the request
+    /// itself runs in RunAutosaveAsync and an invalid value is reported in the status line. A change made during the
+    /// close-time flush is still tracked (revision): FlushAllPendingSavesAsync sees it as Superseded and saves again,
+    /// while ScheduleAutosave does not arm a timer then (v0.7.16, review N1).</summary>
+    private void MarkDirty(SettingsChangeKind kind = SettingsChangeKind.Immediate)
+    {
+        if (_loading || !_built || _allowClose)
+        {
+            return;
+        }
+
+        var delay = _autosave.OnChanged(kind);
+        SetSaveState(T("settings.saving"), UiTheme.Muted);
+        ScheduleAutosave(delay);
+    }
+
+    /// <summary>v0.7.16: text fields of the Settings tab: typing waits for the text debounce, leaving the
+    /// field or Enter commits immediately (when valid; otherwise the error is shown and nothing is sent).</summary>
+    private void WireAutosaveText(TextBox box, bool normalizeMac = false)
+    {
+        box.TextChanged += (_, _) => MarkDirty(SettingsChangeKind.Text);
+        box.Leave += (_, _) =>
+        {
+            if (normalizeMac)
+            {
+                NormalizeMacOnLeave();
+            }
+
+            CommitTextEdit();
+        };
+        box.KeyDown += OnTextKeyDown;
+    }
+
+    private void CommitTextEdit()
+    {
+        if (_loading || !_built || _closingInProgress || _allowClose || !_autosave.Dirty)
+        {
+            return;
+        }
+
+        _autosaveTimer.Stop();
+        _ = RunAutosaveAsync();
+    }
+
+    private void OnTextKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter)
+        {
+            return;
+        }
+
+        e.SuppressKeyPress = true;
+        CommitTextEdit();
+    }
+
+    /// <summary>v0.7.16: a valid MAC is shown in the canonical XX:XX:XX:XX:XX:XX form when the field is
+    /// left. Typing is never reformatted; the same value is saved either way.</summary>
+    private void NormalizeMacOnLeave()
     {
         if (_loading || !_built)
         {
             return;
         }
 
-        _dirty = true;
-        if (_lblSaveState != null)
+        if (ProtocolValues.TryNormalizeMac(_txtMac.Text, out var mac) && mac.Length == 12)
         {
-            _lblSaveState.Text = string.Empty;
+            var shown = ProtocolValues.FormatMacForDisplay(mac);
+            if (!string.Equals(shown, _txtMac.Text, StringComparison.Ordinal))
+            {
+                _txtMac.Text = shown;
+            }
         }
     }
 
@@ -3639,6 +3805,18 @@ internal sealed class SettingsForm : Form
 
     private async Task TestWolAsync()
     {
+        if (_busy)
+        {
+            return;
+        }
+
+        // v0.7.16: "Test WOL" uses the saved config — wait for / flush the pending autosave first. An
+        // invalid pending value is reported in the status line and the test does not start.
+        if (!await FlushPendingSaveAsync())
+        {
+            return;
+        }
+
         if (_busy)
         {
             return;
@@ -3786,6 +3964,12 @@ internal sealed class SettingsForm : Form
             return;
         }
 
+        // v0.7.16: the scan uses the saved config (Wi-Fi enabled etc.) — flush the pending autosave first.
+        if (!await FlushPendingSaveAsync() || _busy || _otaPolling)
+        {
+            return;
+        }
+
         _busy = true;
         UpdateEnabledState();
         try
@@ -3849,6 +4033,12 @@ internal sealed class SettingsForm : Form
             return;
         }
 
+        // v0.7.16: re-binding provisions the dongle from the saved config — flush the pending autosave first.
+        if (!await FlushPendingSaveAsync() || _busy || _otaPolling)
+        {
+            return;
+        }
+
         _busy = true;
         UpdateEnabledState();
         try
@@ -3890,58 +4080,333 @@ internal sealed class SettingsForm : Form
         }
     }
 
-    private async Task<bool> SaveAsync()
+    // ------------------------------------------------------------------ autosave (v0.7.16)
+
+    /// <summary>v0.7.16: the autosave status line lives at the bottom of the Settings tab only — it is not
+    /// a shared footer. Colour: muted (Saving... / the idle hint), green (Saved), red (validation / service error).</summary>
+    private void SetSaveState(string text, Color color)
     {
-        if (_busy || !_built)
+        if (_lblSaveState == null || _lblSaveState.IsDisposed)
+        {
+            return;
+        }
+
+        _lblSaveState.Text = text ?? string.Empty;
+        _lblSaveState.ForeColor = color;
+    }
+
+    private void ScheduleAutosave(int delayMs)
+    {
+        if (!_built || IsDisposed || _allowClose || _closingInProgress)
+        {
+            return;
+        }
+
+        _autosaveTimer.Stop();
+        _autosaveTimer.Interval = Math.Max(1, delayMs);
+        _autosaveTimer.Start();
+    }
+
+    /// <summary>v0.7.16 (review m1): RefreshStatusAsync recomputes _serviceAvailable and passes the previous
+    /// value. If the service is back — the autosave was waiting for it (red status, Dirty) or this refresh saw the
+    /// unavailable -> available edge — retry promptly with a fresh backoff instead of waiting for the 2 s service timer
+    /// or the next edit. A Failed request while the service was available all along keeps its own backoff: otherwise
+    /// every 800 ms status poll would reset the pause into a request storm.</summary>
+    private void ResumeAutosaveAfterServiceRecovery(bool wasServiceAvailable)
+    {
+        if (!_built || _allowClose || _closingInProgress || _busy)
+        {
+            return;
+        }
+
+        if (!_serviceAvailable || !_configFromService || !_autosave.Dirty || _saveInFlightTask is { IsCompleted: false })
+        {
+            return;
+        }
+
+        if (!_autosaveAwaitingService && wasServiceAvailable)
+        {
+            return; // the service was available throughout: a Failed request keeps its 1 / 2 / 5 s backoff
+        }
+
+        _autosaveAwaitingService = false;
+        _autosave.ResetBackoff();
+        ScheduleAutosave(SettingsAutosaveRules.RecoveredRetryMs);
+    }
+
+    /// <summary>v0.7.16: saves the pending valid state now (the debounce elapsed / the text field was left /
+    /// Enter). An invalid value is reported in the status line and nothing is sent; the pending edits are kept so that
+    /// fixing the value saves automatically (or the close handler asks). An unavailable service is reported in the
+    /// status line too, and a slow local retry is armed (v0.7.16, review m1) — nothing is sent until it is
+    /// back; a failed request is retried with a growing backoff by SaveConfigCoreAsync.</summary>
+    private async Task RunAutosaveAsync()
+    {
+        if (!_built || _allowClose || _closingInProgress)
+        {
+            return;
+        }
+
+        if (_saveInFlightTask is { IsCompleted: false })
+        {
+            return; // the running request's completion re-schedules when newer edits arrived meanwhile
+        }
+
+        if (!_autosave.Dirty)
+        {
+            return;
+        }
+
+        if (_busy)
+        {
+            // Another action (Test WOL, OTA, ...) is running: no CONFIG request concurrently with it; retry shortly.
+            ScheduleAutosave(SettingsAutosaveRules.BusyRetryMs);
+            return;
+        }
+
+        if (!_serviceAvailable || !_configFromService)
+        {
+            // v0.7.16 (review m1): the service is not reachable — red status and a slow local retry (2 s);
+            // nothing is sent until it is back. No _busy: the window stays usable.
+            _autosaveAwaitingService = true;
+            SetSaveState(T("error.save_failed"), UiTheme.Bad);
+            ScheduleAutosave(SettingsAutosaveRules.ServiceUnavailableRetryMs);
+            return;
+        }
+
+        _autosaveAwaitingService = false; // the service is considered available again
+
+        if (!TryBuildConfig(out var cfg, out var errorText))
+        {
+            SetSaveState(errorText, UiTheme.Bad);
+            return;
+        }
+
+        await StartSaveAsync(cfg);
+    }
+
+    /// <summary>v0.7.16: starts one SetConfig request for the current revision. SettingsAutosaveState owns
+    /// the revision / dirty / saving flags, so a change that arrives while the request is in flight is not lost.</summary>
+    private Task<bool> StartSaveAsync(AgentConfig cfg)
+    {
+        var task = SaveConfigCoreAsync(cfg);
+        _saveInFlightTask = task;
+        return task;
+    }
+
+    private async Task<bool> SaveConfigCoreAsync(AgentConfig cfg)
+    {
+        if (_autosave.TryBeginSave() is not long rev)
         {
             return false;
         }
 
+        SetSaveState(T("settings.saving"), UiTheme.Muted);
+        AgentConfig? savedConfig = null;
+        var failureText = T("error.save_failed");
+        try
+        {
+            var response = await _pipe.SetConfigAsync(cfg);
+            if (response?.Ok == true)
+            {
+                savedConfig = response.Config ?? cfg;
+            }
+            else
+            {
+                var error = response?.Error ?? "service_unavailable";
+                _log.Info($"SETTINGS save failed: error={error} detail={response?.Detail ?? "-"}");
+                failureText = T("error.save_failed") + ": " + TrayAppContext.LocalizeError(_lang, error, response?.Detail);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"SETTINGS save failed: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        if (_allowClose || IsDisposed)
+        {
+            _autosave.CompleteSave(rev, false);
+            return false;
+        }
+
+        if (savedConfig == null)
+        {
+            _autosave.CompleteSave(rev, false);
+            SetSaveState(failureText, UiTheme.Bad);
+            // v0.7.16 (review m1): retry with backoff (1 s → 2 s → 5 s, cap) — FailedAttempts is incremented
+            // by CompleteSave above and reset by a success, a new change (revision) or the service recovery. Invalid
+            // input is not retried at all: TryBuildConfig shows the validation error until the value is fixed.
+            ScheduleAutosave(SettingsAutosaveRules.DelayAfterFailure(_autosave.FailedAttempts));
+            return false;
+        }
+
+        _config = savedConfig;
+        _log.Info($"SETTINGS saved (delay={_config.PowerDelaySeconds}s, language={_config.Language})");
+        _onSaved();
+        _autosaveAwaitingService = false;
+        var outcome = _autosave.CompleteSave(rev, true);
+        if (outcome == SettingsSaveOutcome.Saved)
+        {
+            var newLang = L10n.ResolveLanguage(_config.Language, CultureInfo.CurrentUICulture);
+            if (!string.Equals(newLang, _lang, StringComparison.Ordinal))
+            {
+                _lang = newLang;
+                RebuildUi(_tabs.SelectedIndex);
+            }
+            else
+            {
+                SetSaveState(T("settings.saved"), UiTheme.Good);
+                UpdateStatusUi();
+            }
+        }
+        else if (outcome == SettingsSaveOutcome.Superseded)
+        {
+            // A newer change arrived while the request was in flight: keep it pending and save again promptly (latest
+            // wins). The language rebuild, if any, waits for a save with no newer edits so that nothing is lost.
+            SetSaveState(T("settings.saving"), UiTheme.Muted);
+            ScheduleAutosave(SettingsAutosaveRules.RetryDelayMs);
+        }
+
+        return true;
+    }
+
+    /// <summary>v0.7.16: waits for the save in flight (if any) and saves the current state once for an action
+    /// that depends on the saved config (Test WOL / Find now / Re-bind Wi-Fi). Edits made after the click are left to
+    /// the autosave (the action uses the config saved at the click).</summary>
+    private async Task<bool> FlushPendingSaveAsync()
+    {
+        _autosaveTimer.Stop();
+        var inFlight = _saveInFlightTask;
+        if (inFlight is { IsCompleted: false })
+        {
+            try
+            {
+                await inFlight;
+            }
+            catch
+            {
+                // the request reports its own failure in the status line
+            }
+        }
+
+        if (!_autosave.Dirty)
+        {
+            return true;
+        }
+
+        if (!_built || !_serviceAvailable || !_configFromService)
+        {
+            SetSaveState(T("error.save_failed"), UiTheme.Bad);
+            // v0.7.16 (review m1): this path stopped the autosave timer above, so the slow retry must be
+            // re-armed here — otherwise a service that went down between the action's entry check and this flush
+            // would leave the pending edits dirty with no timer until the next edit / close (and the action is
+            // aborted: nothing was sent). RefreshStatusAsync still resumes it promptly once the service is back.
+            if (_built && !_allowClose && !_closingInProgress)
+            {
+                _autosaveAwaitingService = true;
+                ScheduleAutosave(SettingsAutosaveRules.ServiceUnavailableRetryMs);
+            }
+            return false;
+        }
+
+        if (!TryBuildConfig(out var cfg, out var errorText))
+        {
+            SetSaveState(errorText, UiTheme.Bad);
+            return false;
+        }
+
+        return await StartSaveAsync(cfg);
+    }
+
+    /// <summary>v0.7.16: close-time flush: waits for the save in flight, then saves until there are no
+    /// pending edits or a save fails / the input is invalid. The close handler shows Stay / Close-without-saving when
+    /// this returns false.</summary>
+    private async Task<bool> FlushAllPendingSavesAsync()
+    {
+        _autosaveTimer.Stop();
+        var inFlight = _saveInFlightTask;
+        if (inFlight is { IsCompleted: false })
+        {
+            try
+            {
+                await inFlight;
+            }
+            catch
+            {
+                // reported in the status line
+            }
+        }
+
+        while (_autosave.Dirty)
+        {
+            if (_allowClose || IsDisposed)
+            {
+                return false;
+            }
+
+            if (!_serviceAvailable || !_configFromService)
+            {
+                SetSaveState(T("error.save_failed"), UiTheme.Bad);
+                return false;
+            }
+
+            if (!TryBuildConfig(out var cfg, out var errorText))
+            {
+                SetSaveState(errorText, UiTheme.Bad);
+                return false;
+            }
+
+            if (!await StartSaveAsync(cfg))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>v0.7.16: builds the config from the Settings tab and validates it with the same rules as the
+    /// old Save (MAC / COM port / Wi-Fi host / port). No modal dialogs and no focus changes here: the autosave or the
+    /// caller reports the returned text in the status line and sends nothing when invalid.</summary>
+    private bool TryBuildConfig(out AgentConfig cfg, out string errorText)
+    {
+        cfg = null!;
+        errorText = string.Empty;
         if (!ProtocolValues.TryNormalizeMac(_txtMac.Text, out var mac))
         {
-            DialogForm.ShowMessage(this, T("dialog.title"), T("error.invalid_mac"), T("dialog.ok"));
-            _txtMac.Focus();
-            _txtMac.SelectAll();
+            errorText = T("error.invalid_mac");
             return false;
         }
 
         var portMode = _cmbPortMode.SelectedIndex == 1 ? "manual" : "auto";
         if (!ProtocolValues.TryNormalizeComPort(_txtPort.Text, out var portName))
         {
-            DialogForm.ShowMessage(this, T("dialog.title"), T("error.invalid_port"), T("dialog.ok"));
-            _txtPort.Focus();
-            _txtPort.SelectAll();
+            errorText = T("error.invalid_port");
             return false;
         }
 
         if (portMode == "manual" && portName.Length == 0)
         {
-            DialogForm.ShowMessage(this, T("dialog.title"), T("error.invalid_port"), T("dialog.ok"));
-            _txtPort.Focus();
+            errorText = T("error.invalid_port");
             return false;
         }
 
-        // v0.4.0: Wi‑Fi fallback settings. The access secret is managed by the service (generated / rotated via
+        // v0.4.0: Wi-Fi fallback settings. The access secret is managed by the service (generated / rotated via
         // "Re-bind"); the tray never sends or displays it — setconfig ignores the token field.
         var wifiHost = (_txtWifiHost.Text ?? string.Empty).Trim();
         if (wifiHost.Length > 0 && !ConfigNormalizer.IsValidWifiHost(wifiHost))
         {
-            DialogForm.ShowMessage(this, T("dialog.title"), T("wifi.invalidHost"), T("dialog.ok"));
-            _txtWifiHost.Focus();
-            _txtWifiHost.SelectAll();
+            errorText = T("wifi.invalidHost");
             return false;
         }
 
         if (!int.TryParse((_txtWifiPort.Text ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var wifiPort) ||
             wifiPort < 1 || wifiPort > 65535)
         {
-            DialogForm.ShowMessage(this, T("dialog.title"), T("wifi.invalidPort"), T("dialog.ok"));
-            _txtWifiPort.Focus();
-            _txtWifiPort.SelectAll();
+            errorText = T("wifi.invalidPort");
             return false;
         }
 
-        var cfg = new AgentConfig
+        var built = new AgentConfig
         {
             Version = AgentConfig.CurrentVersion,
             Language = _cmbLang.SelectedIndex switch { 1 => "ru", 2 => "en", _ => "auto" },
@@ -3971,7 +4436,7 @@ internal sealed class SettingsForm : Form
         {
             if (int.TryParse(pair.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ep) && ep is not (4 or 5 or 6))
             {
-                cfg.Lamps[pair.Key] = new LampConfig { Name = pair.Value.Name, Action = ActionMapper.DefaultActionForEndpoint(ep) };
+                built.Lamps[pair.Key] = new LampConfig { Name = pair.Value.Name, Action = ActionMapper.DefaultActionForEndpoint(ep) };
             }
         }
 
@@ -3981,70 +4446,23 @@ internal sealed class SettingsForm : Form
         {
             var key = ep.ToString(CultureInfo.InvariantCulture);
             _config.Lamps.TryGetValue(key, out var existing);
-            cfg.Lamps[key] = new LampConfig
+            built.Lamps[key] = new LampConfig
             {
                 Name = existing?.Name ?? string.Empty,
                 Action = ActionMapper.DefaultActionForEndpoint(ep),
             };
         }
 
-        _busy = true;
-        UpdateEnabledState();
-        try
-        {
-            var response = await _pipe.SetConfigAsync(cfg);
-            if (response?.Ok == true)
-            {
-                _config = response.Config ?? cfg;
-                var newLang = L10n.ResolveLanguage(_config.Language, CultureInfo.CurrentUICulture);
-                var langChanged = !string.Equals(newLang, _lang, StringComparison.Ordinal);
-                _lang = newLang;
-                _dirty = false;
-                _log.Info($"SETTINGS saved (delay={_config.PowerDelaySeconds}s, language={_config.Language})");
-                _onSaved();
-                _busy = false;
-                if (langChanged)
-                {
-                    RebuildUi(_tabs.SelectedIndex);
-                }
-                else
-                {
-                    if (_lblSaveState != null)
-                    {
-                        _lblSaveState.Text = T("settings.saved");
-                    }
-
-                    UpdateStatusUi();
-                }
-
-                return true;
-            }
-
-            var error = response?.Error ?? "service_unavailable";
-            DialogForm.ShowMessage(this, T("dialog.title"), TrayAppContext.LocalizeError(_lang, error, response?.Detail), T("dialog.ok"));
-            return false;
-        }
-        catch (Exception ex)
-        {
-            _log.Error($"SETTINGS save failed: {ex.GetType().Name}: {ex.Message}");
-            DialogForm.ShowMessage(this, T("dialog.title"), T("error.save_failed"), T("dialog.ok"));
-            return false;
-        }
-        finally
-        {
-            _busy = false;
-            if (!IsDisposed)
-            {
-                UpdateEnabledState();
-            }
-        }
+        cfg = built;
+        return true;
     }
 
     private void RebuildUi(int selectedTab)
     {
         BuildUi(selectedTab);
         Text = T("settings.title");
-        _lblSaveState.Text = T("settings.saved");
+        _autosaveTimer.Stop();
+        SetSaveState(T("settings.saved"), UiTheme.Good);
         UpdateStatusUi();
         if (_tabs.SelectedTab == _pageSystem)
         {
@@ -4642,6 +5060,8 @@ internal sealed class SettingsForm : Form
     {
         _timer.Stop();
         _timer.Dispose();
+        _autosaveTimer.Stop();
+        _autosaveTimer.Dispose();
         base.OnFormClosed(e);
     }
 

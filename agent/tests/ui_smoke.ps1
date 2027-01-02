@@ -1,19 +1,24 @@
 param(
     [switch]$TestWol,
     [string]$SetLanguage = '',
-    [switch]$Save,
+    [switch]$CloseWindow,
     [string]$TitleFragment = 'Smart PC',
     [string]$LanguageComboPrefix = 'Auto',
-    [string]$SaveButtonName = 'Save',
     [string]$ClickButton = '',
     [int]$ProcessId = 0)
 
 # UI smoke helper for the Smart PC tray settings window (UIAutomation, Windows PowerShell 5.1).
 # This file is intentionally ASCII-only (Windows PowerShell 5.1 reads BOM-less files as ANSI);
 # localized captions are passed as arguments from the caller (Unicode command line).
+#
+# Since 0.7.16 the Settings tab is saved automatically: there is no "Save" button and no "Close"
+# button in the window (the footer is gone). A language change is auto-saved after a short pause and the UI
+# is rebuilt in the new language; the window is closed with the caption X / Alt+F4, which -CloseWindow does
+# via WindowPattern.Close (the close handler saves pending valid edits first and may show the Stay /
+# Close-without-saving dialog if the input is invalid - the window then stays open and this script exits 3).
 # Examples (from PowerShell 7):
 #   powershell -File ui_smoke.ps1 -TestWol
-#   powershell -File ui_smoke.ps1 -SetLanguage English -Save -LanguageComboPrefix '<RU auto>' -SaveButtonName '<RU save>'
+#   powershell -File ui_smoke.ps1 -SetLanguage English -LanguageComboPrefix '<RU auto>' -CloseWindow
 #   powershell -File ui_smoke.ps1 -ClickButton '<RU cancel action>'   # e.g. cancel the scheduled power action
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -66,9 +71,10 @@ if ($TestWol) {
     }
     if (-not $button) { Write-Host 'TEST WOL BUTTON NOT FOUND'; $exitCode = 2 }
     else {
+        # The click flushes the pending autosave first and only then runs the WOL test.
         $invoke = $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
         $invoke.Invoke()
-        Start-Sleep -Milliseconds 1800
+        Start-Sleep -Milliseconds 2000
         $texts = Get-Texts $win
         $relevant = $texts | Where-Object { $_ -match 'WOL|TEST' }
         Write-Host ('TEXTS: ' + ($relevant -join ' || '))
@@ -108,24 +114,24 @@ if ($SetLanguage) {
             $select.Select()
             Start-Sleep -Milliseconds 300
             try { $expand.Collapse() } catch { }
-            Start-Sleep -Milliseconds 300
-            $vp = $combo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-            Write-Host "language now: $($vp.Current.Value)"
+            # Autosave: the debounce (~450 ms) fires, the config is saved and the UI is rebuilt in the new language.
+            Start-Sleep -Milliseconds 1900
+            $after = Find-Window $TitleFragment
+            if (-not $after) { Write-Host 'WINDOW LOST AFTER AUTOSAVE'; $exitCode = 1 }
+            else {
+                Write-Host "window after autosave: $($after.Current.Name)"
+                $combos = @()
+                foreach ($el in $after.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                    try {
+                        if ($el.Current.ControlType.ProgrammaticName -eq 'ControlType.ComboBox') {
+                            $cvp = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                            if ($cvp.Current.Value) { $combos += $cvp.Current.Value }
+                        }
+                    } catch { }
+                }
+                Write-Host ('combos after autosave: ' + ($combos -join ' | '))
+            }
         }
-    }
-}
-
-if ($Save) {
-    $current = Find-Window $TitleFragment
-    if (-not $current) { Write-Host 'WINDOW LOST BEFORE SAVE'; exit 1 }
-    $saveBtn = Find-ByName $current $SaveButtonName 'Button'
-    if (-not $saveBtn) { Write-Host 'SAVE BUTTON NOT FOUND'; $exitCode = 2 }
-    else {
-        $invoke = $saveBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        $invoke.Invoke()
-        Start-Sleep -Milliseconds 1800
-        $still = Find-Window $TitleFragment
-        if ($still) { Write-Host 'window still open after Save'; $exitCode = 3 } else { Write-Host 'SAVE OK: window closed' }
     }
 }
 
@@ -152,6 +158,22 @@ if ($ClickButton) {
             $exitCode = 3
         }
     }
+}
+
+if ($CloseWindow) {
+    $current = Find-Window $TitleFragment
+    if (-not $current) { Write-Host 'WINDOW LOST BEFORE CLOSE'; exit 1 }
+    try {
+        # Same as clicking the caption X / pressing Alt+F4: OnFormClosing flushes a pending valid autosave first.
+        $wp = $current.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+        $wp.Close()
+    } catch {
+        Write-Host "CLOSE FAILED: $($_.Exception.Message)"
+        $exitCode = 3
+    }
+    Start-Sleep -Milliseconds 1500
+    $still = Find-Window $TitleFragment
+    if ($still) { Write-Host 'window still open after Close (pending save or unsaved dialog?)'; $exitCode = 3 } else { Write-Host 'CLOSE OK: window closed' }
 }
 
 exit $exitCode

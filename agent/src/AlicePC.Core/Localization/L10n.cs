@@ -152,6 +152,9 @@ public static class L10n
         Add("pairing.error.timeout", "Донгл не ответил. Проверьте связь с донглом и повторите.", "The dongle did not answer. Check the connection to the dongle and try again.");
         Add("pairing.error.generic", "Не удалось выполнить действие. Попробуйте ещё раз.", "Could not perform the operation. Try again.");
         Add("settings.saved", "Сохранено", "Saved");
+        // v0.7.16: the Settings tab saves automatically; the status line shows these instead of a Save button.
+        Add("settings.saving", "Сохранение…", "Saving…");
+        Add("settings.autosaveHint", "Изменения сохраняются автоматически", "Changes are saved automatically");
 
         Add("settings.action.hibernate", "Гибернация", "Hibernate");
         Add("settings.action.sleep", "Сон", "Sleep");
@@ -208,8 +211,6 @@ public static class L10n
         Add("settings.power.countdown", "Запланировано: {0} через {1} с", "Scheduled: {0} in {1} s");
         Add("settings.power.cancel", "Отменить действие", "Cancel action");
 
-        Add("settings.buttons.save", "Сохранить", "Save");
-        Add("settings.buttons.close", "Закрыть", "Close");
         Add("settings.buttons.openLogs", "Открыть логи", "Open logs");
         Add("settings.buttons.openConfig", "Открыть конфиг", "Open config");
 

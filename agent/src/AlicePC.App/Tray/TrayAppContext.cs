@@ -612,7 +612,7 @@ internal sealed class TrayAppContext : ApplicationContext
         }
     }
 
-    private void ExitApp()
+    private async void ExitApp()
     {
         if (_exiting)
         {
@@ -624,6 +624,39 @@ internal sealed class TrayAppContext : ApplicationContext
         _timer.Stop();
         _updateStartTimer?.Stop();
         _updateTimer?.Stop();
+
+        // v0.7.16: "Exit" bypasses the window's OnFormClosing, so the settings window is asked to save its
+        // pending valid edits first (the autosave is debounced and a last-second edit may still be pending). The wait is
+        // bounded: an explicit tray exit must not hang on a dead service; an invalid value cannot be saved and is not
+        // retried here — the user still exits (logged below). The window is closed and the tray disposed on the UI
+        // thread via _ui.Post (FinishExit).
+        var form = _settingsForm;
+        if (form != null)
+        {
+            try
+            {
+                var flush = form.FlushPendingForExitAsync();
+                var finished = await Task.WhenAny(flush, Task.Delay(2000));
+                if (ReferenceEquals(finished, flush))
+                {
+                    _log.Info($"TRAY exit: pending settings flushed={await flush}");
+                }
+                else
+                {
+                    _log.Info("TRAY exit: pending settings flush timed out; exiting without waiting further");
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Info($"TRAY exit: pending settings flush failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        _ui.Post(_ => FinishExit(), null);
+    }
+
+    private void FinishExit()
+    {
         try
         {
             _settingsForm?.ForceClose();

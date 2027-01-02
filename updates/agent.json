@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.14",
-  "releasedAt": "2027-01-02T09:02:24Z",
-  "notes": "Прошивка донгла 0.7.7 (встроена): при пробуждении WOL повторяется каждые ~10 с до подтверждения (HID/пробел — один раз); кольцевой журнал событий донгла (последние 64) с выдачей агенту и очисткой после ACK. Агент принимает журнал в dongle.log с местным временем, в т.ч. в окне handshake; ACK только после подтверждённой записи. Тесты: 810/810.",
-  "setup_url": "https://sourcecraft.dev/api/attachments/159070412343379065",
-  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.14/SmartPC-Setup-0.7.14.exe",
-  "setup_size": 62900731,
-  "setup_sha256": "6b94ebc570e92bd5146dbb69808ca9aa1da38254bd3115cf1ddaf894a572ef52",
-  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/420f3c6f66a630e31de877eefb085471f5cabc3d/releases/agent-0.7.14/SmartPC.exe",
-  "exe_size": 67584010,
-  "exe_sha256": "e51c71d7cc82d1f6d3b9751589e1ad3ee4b02a9058332b171500cb5126c2fdd3"
+  "version": "0.7.15",
+  "releasedAt": "2027-01-02T09:50:03Z",
+  "notes": "Прошивка донгла 0.7.8 (встроена): журнал после сна — агент переотправляет HELLO после resume; end содержит first_seq, неполный батч не подтверждается и переотправляется донглом; повтор WOL и кольцо — как в 0.7.7. Тесты: 820/820.",
+  "setup_url": "https://sourcecraft.dev/api/attachments/159075206919404425",
+  "setup_fallback_url": "https://raw.githubusercontent.com/SultanovHomeLab/smart-pc-on-dongle/main/releases/agent-0.7.15/SmartPC-Setup-0.7.15.exe",
+  "setup_size": 62904942,
+  "setup_sha256": "f497cc56dfcefc485057101ea9f58312b6095f1981ec5d6379c19282c2d37741",
+  "exe_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/d4329209fdce4303d90be57f8edc0b6568fa0346/releases/agent-0.7.15/SmartPC.exe",
+  "exe_size": 67584531,
+  "exe_sha256": "aa69880e8fef8465316ab220ee7789917a0f858a900b1f0a641a9c0986fd4bc6"
 }

@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
   "product": "Smart PC On Dongle",
-  "version": "0.7.7",
-  "fwVersionNumber": 77,
+  "version": "0.7.8",
+  "fwVersionNumber": 78,
   "minVersion": "0.3.0",
   "channel": "stable",
-  "releasedAt": "2027-01-02T08:32:24Z",
-  "notes": "Пробуждение из гибернации: повтор WOL каждые ~10 с до подтверждения (HID/пробел — один раз). Кольцевой журнал событий донгла (последние 64) с выдачей агенту 0.7.14 по @A|JOURNAL и очисткой после ACK; доступен после сна/отсутствия связи. Прочие функции без изменений.",
-  "size": 1683952,
-  "sha256": "7c32f2b7a4d8907219a075de8ffe287ffb49ebcc854e149117a0881e73863334",
-  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/420f3c6f66a630e31de877eefb085471f5cabc3d/releases/firmware-0.7.7/smartpc-full-0.7.7.bin",
-  "app_size": 1552880,
-  "app_sha256": "f7abbed37b3d6f6d9d6543fe34a21884a749b865e00f91b87a973307af5840f3",
-  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/420f3c6f66a630e31de877eefb085471f5cabc3d/releases/firmware-0.7.7/smartpc-0.7.7.bin",
+  "releasedAt": "2027-01-02T09:24:56Z",
+  "notes": "Исправлена потеря первой строки журнала: end теперь содержит first_seq, а донгл отправляет HELLO+STATE до выдачи журнала. Повтор WOL в pending (только WOL каждые ~10 с) и кольцевой журнал — как в 0.7.7.",
+  "size": 1683984,
+  "sha256": "caa0d20b739ba0668607f97af43d1d2a752642f8d7b0c070a37bc7404ff47b26",
+  "full_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/d4329209fdce4303d90be57f8edc0b6568fa0346/releases/firmware-0.7.8/smartpc-full-0.7.8.bin",
+  "app_size": 1552912,
+  "app_sha256": "d58c4fb20a61613c6aacecd17fa085b43b0b99b9187f548fe7573a6a414a79d8",
+  "app_url": "https://raw.sourcecraft.tech/raw/sultanovhomelab/smart-pc-on-dongle/d4329209fdce4303d90be57f8edc0b6568fa0346/releases/firmware-0.7.8/smartpc-0.7.8.bin",
   "segments": [
     {
       "name": "bootloader",
@@ -29,8 +29,8 @@
     {
       "name": "app",
       "offset": 131072,
-      "size": 1552880,
-      "sha256": "f7abbed37b3d6f6d9d6543fe34a21884a749b865e00f91b87a973307af5840f3"
+      "size": 1552912,
+      "sha256": "d58c4fb20a61613c6aacecd17fa085b43b0b99b9187f548fe7573a6a414a79d8"
     }
   ],
   "ota": {

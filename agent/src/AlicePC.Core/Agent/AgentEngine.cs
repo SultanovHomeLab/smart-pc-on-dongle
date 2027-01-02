@@ -60,6 +60,9 @@ public sealed class AgentOptions
     public TimeSpan ActionStateOffSettle { get; set; } = TimeSpan.FromMilliseconds(150);
     public TimeSpan ConfigRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan TestWolTimeout { get; set; } = TimeSpan.FromSeconds(2.5);
+    /// <summary>v0.7.14: the maximum number of dongle journal events collected before the end marker; a larger
+    /// batch is dropped and never acknowledged (tests lower it so the overflow guard can be exercised quickly).</summary>
+    public int JournalBatchMax { get; set; } = 4096;
 
     // OTA (firmware update over the dongle link, v0.3.0; protocol in docs/protocol.md §4). Stop-and-wait:
     // one DATA chunk (≤120 bytes, base64) per ACK; a lost ACK is retried with the same seq. Timeouts are
@@ -202,6 +205,19 @@ public sealed class AgentEngine : IAsyncDisposable
     // EV events for pairing/reset (firmware): only these direct replies.
     private PairWait? _pairWait;
     private string? _lastPairStateLog;
+
+    // v0.7.14: the dongle ring journal (firmware 0.7.7+). Events are collected until the
+    // "@A|JOURNAL|end=1|last_seq=N" marker, then written to dongle.log ("[JOURNAL] <local time> seq=… ev=… k=v…") and
+    // acknowledged. The dongle has no RTC: _journalBootWall = local time of the dongle's boot, recomputed from every
+    // ESP_LOG "I (<ms>)" line (ESP-IDF log timestamp = milliseconds since boot; bootWall = local now − uptime); an
+    // event time = bootWall + its uptime t. Both are milliseconds since boot, but from different clocks: the ESP_LOG
+    // prefix is esp_log_timestamp (RTOS ticks — with CONFIG_LOG_TIMESTAMP_SOURCE_RTOS=y and FREERTOS_HZ=100 quantised to
+    // 10 ms), t is esp_timer ms — the two may differ by up to ~0.1 s, which is irrelevant for the journal's local time.
+    private readonly object _journalGate = new();
+    private readonly List<JournalEvent> _journalBatch = new();
+    private bool _journalBatchOverflow;
+    private DateTimeOffset? _journalBootWall;
+    private long? _journalPendingAck;
 
     private enum PairRequestKind
     {
@@ -1000,6 +1016,10 @@ public sealed class AgentEngine : IAsyncDisposable
             cfgSnapshot = _config.Clone();
         }
 
+        // v0.7.14: a new connection attempt starts a new journal session — drop a partial batch / deferred ACK
+        // from the previous one. Those events were never acknowledged, so the dongle still has them and resends them.
+        ResetJournalBatch();
+
         string transport;
         try
         {
@@ -1083,6 +1103,13 @@ public sealed class AgentEngine : IAsyncDisposable
 
                     if (!ProtocolParser.IsProtocolLine(line.Text))
                     {
+                        // v0.7.14: a dongle ESP_LOG info line "I (<ms>) …" is also the uptime sample for the
+                        // journal boot anchor (the dongle has no RTC): bootWall = local now − uptime (milliseconds).
+                        if (DongleJournal.TryParseUptimeMilliseconds(line.Text, out var handshakeUptimeMs))
+                        {
+                            NoteDongleUptime(handshakeUptimeMs);
+                        }
+
                         _dongleLog.Info(line.Text);
                         _log.Debug($"DONGLE {line.Text}");
                         continue;
@@ -1108,6 +1135,13 @@ public sealed class AgentEngine : IAsyncDisposable
                     {
                         state = DongleMessages.ParseState(message);
                     }
+                    else if (message.Kind == "JOURNAL")
+                    {
+                        // v0.7.14: the dongle flushes its ring journal right after it sees journal=1 in our
+                        // HELLO — that can already be inside the handshake window. Collect and log the batch here; the
+                        // ACK is deferred until the channel is accepted (FlushPendingJournalAck).
+                        HandleJournal(message, allowAck: false);
+                    }
                 }
             }
         }
@@ -1124,6 +1158,7 @@ public sealed class AgentEngine : IAsyncDisposable
         if (hello == null)
         {
             channel.Dispose();
+            ResetJournalBatch();
             var reason = $"handshake timeout: no @A|HELLO from {channel.Description} within {_options.HandshakeTimeout.TotalSeconds:0.#} s";
             if (_lastConnectFailDetail != reason)
             {
@@ -1205,6 +1240,9 @@ public sealed class AgentEngine : IAsyncDisposable
             SendConfigIfNeededLocked(force: false, reason: "connect");
             SendStateLocked(_pcOn, "connect");
             _lastHeartbeatUtc = now;
+            // v0.7.14: a journal batch that ended during the handshake was logged but not yet acknowledged
+            // (there was no active channel); send the deferred ACK now.
+            FlushPendingJournalAck();
         }
 
         // Reconnect while a delayed action (or shutdown /t) is pending: if the dongle reports the PC as on in its
@@ -1246,6 +1284,7 @@ public sealed class AgentEngine : IAsyncDisposable
             _nextNetRecheckUtc = DateTime.MinValue;
             _netUnavailableLogged = false;
             _assembler.Reset();
+            ResetJournalBatch();
             _helloSnapshotPending = false;
             _heartbeatEchoPending = false;
             _lastConnectionError = reason;
@@ -1319,6 +1358,14 @@ public sealed class AgentEngine : IAsyncDisposable
 
         if (!ProtocolParser.IsProtocolLine(line.Text))
         {
+            // v0.7.14: a dongle ESP_LOG info line "I (<ms>) ..." is also the uptime sample for the journal
+            // boot anchor (the dongle has no RTC): bootWall = local now − uptime (milliseconds). Fresh HEAP_FREE_NOW lines
+            // arrive every ~10 s, so the anchor follows a dongle reboot and stays exact after a PC sleep.
+            if (DongleJournal.TryParseUptimeMilliseconds(line.Text, out var uptimeMs))
+            {
+                NoteDongleUptime(uptimeMs);
+            }
+
             // Dongle debug log line: filtered out of the protocol path, written to dongle.log for diagnostics.
             _dongleLog.Info(line.Text + (line.Overflow ? " [truncated]" : string.Empty));
             _log.Debug($"DONGLE {line.Text}");
@@ -1369,9 +1416,249 @@ public sealed class AgentEngine : IAsyncDisposable
             case "OTA":
                 HandleOtaMessage(message);
                 break;
+            case "JOURNAL":
+                HandleJournal(message);
+                break;
             default:
                 _log.Warn($"RX unknown protocol kind '{message.Kind}' ignored");
                 break;
+        }
+    }
+
+    // ------------------------------------------------------------------ dongle ring journal (v0.7.14)
+
+    /// <summary>Updates the dongle boot anchor from a fresh ESP_LOG uptime sample ("I (&lt;ms&gt;) …", the ESP-IDF log
+    /// timestamp in milliseconds since boot): bootWall = local now − uptime. The freshest sample wins; the same boot gives the same bootWall, a dongle reboot (uptime
+    /// restarts) gives the new boot's wall clock.</summary>
+    private void NoteDongleUptime(long uptimeMs)
+    {
+        // review m1: an implausible or overflowing sample is ignored (the previous anchor — or none — stays); the RX loop
+        // must never throw on a bad "I (<ms>)" line.
+        if (!DongleJournal.TryBootWall(DateTimeOffset.Now, uptimeMs, out var bootWall))
+        {
+            return;
+        }
+
+        lock (_journalGate)
+        {
+            _journalBootWall = bootWall;
+        }
+    }
+
+    /// <summary>Local wall time of one journal event from the current boot anchor. null when there is no anchor yet or
+    /// when the computed time is far in the future (an anchor from before a dongle reboot: the uptime restarted and the
+    /// anchor is dropped so the event is logged with its uptime honestly instead of a wrong wall time).</summary>
+    private DateTimeOffset? JournalEventLocalTime(JournalEvent journalEvent)
+    {
+        DateTimeOffset? bootWall;
+        lock (_journalGate)
+        {
+            bootWall = _journalBootWall;
+        }
+
+        if (bootWall is not DateTimeOffset anchor)
+        {
+            return null;
+        }
+
+        // review m1: an implausible/overflowing t is never turned into a wall time — the event is logged with its raw
+        // uptime (t=<ms>ms) and the anchor is left as it is.
+        if (!DongleJournal.TryEventLocalTime(anchor, journalEvent.UptimeMs, out var local))
+        {
+            return null;
+        }
+
+        if (local > DateTimeOffset.Now + TimeSpan.FromMinutes(10))
+        {
+            lock (_journalGate)
+            {
+                if (_journalBootWall == anchor)
+                {
+                    _journalBootWall = null;
+                }
+            }
+
+            return null;
+        }
+
+        return local;
+    }
+
+    /// <summary>v0.7.14: the dongle's ring journal (firmware 0.7.7+; protocol: @A|JOURNAL|…). Event lines are
+    /// collected until the end marker; then the whole batch is written to dongle.log ([JOURNAL] + the event's LOCAL
+    /// time from the dongle uptime and the boot anchor, or t=&lt;ms&gt;ms honestly when there is no anchor) and only after
+    /// that acknowledged with @A|JOURNAL|ACK|last_seq=N on the same channel. Malformed frames/garbage and a batch that
+    /// could not be fully logged are never acknowledged (the dongle keeps the journal and retries later).</summary>
+    private void HandleJournal(ProtocolMessage message, bool allowAck = true)
+    {
+        if (DongleJournal.TryParseEnd(message, out var lastSeq))
+        {
+            CompleteJournalBatch(lastSeq, allowAck);
+            return;
+        }
+
+        if (!DongleJournal.TryParseEvent(message, out var journalEvent))
+        {
+            _log.Warn($"RX JOURNAL frame ignored (not a valid event nor end=1|last_seq=N): {message.Raw}");
+            return;
+        }
+
+        var batchMax = Math.Max(1, _options.JournalBatchMax);
+        var overflowed = false;
+        lock (_journalGate)
+        {
+            if (_journalBatchOverflow)
+            {
+                return;
+            }
+
+            if (_journalBatch.Count >= batchMax)
+            {
+                // A runaway batch (no end marker): never grow without bound and never acknowledge what was not logged.
+                _journalBatchOverflow = true;
+                _journalBatch.Clear();
+                overflowed = true;
+            }
+            else
+            {
+                _journalBatch.Add(journalEvent);
+            }
+        }
+
+        if (overflowed)
+        {
+            _log.Warn($"JOURNAL batch exceeds {batchMax} events; the batch will not be acknowledged");
+        }
+    }
+
+    private void CompleteJournalBatch(long lastSeq, bool allowAck)
+    {
+        JournalEvent[] batch;
+        bool overflow;
+        lock (_journalGate)
+        {
+            batch = _journalBatch.ToArray();
+            _journalBatch.Clear();
+            overflow = _journalBatchOverflow;
+            _journalBatchOverflow = false;
+        }
+
+        if (overflow)
+        {
+            _log.Warn($"JOURNAL batch ignored (too many events); last_seq={lastSeq} not acknowledged");
+            return;
+        }
+
+        var written = 0;
+        var failed = 0;
+        foreach (var journalEvent in batch)
+        {
+            // review m1: formatting is inside the per-event try — a bad value must never escape into the RX loop (an
+            // exception there would drop the link and the ACK would never be sent).
+            // review m2: a write that the logger reports as failed (disk full / ACL) counts as a failure, so the batch is
+            // not acknowledged and the dongle keeps the journal.
+            try
+            {
+                var line = DongleJournal.FormatEvent(journalEvent, JournalEventLocalTime(journalEvent));
+                if (TryWriteJournalLine(line))
+                {
+                    written++;
+                }
+                else
+                {
+                    failed++;
+                    _log.Warn($"JOURNAL log write failed seq={journalEvent.Seq}: the logger reported a failed write");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                _log.Warn($"JOURNAL log write failed seq={journalEvent.Seq}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        if (failed > 0)
+        {
+            _log.Warn($"JOURNAL batch not acknowledged (log write failed: {failed}/{batch.Length}) last_seq={lastSeq}; the dongle keeps the journal and retries");
+            return;
+        }
+
+        // A batch that ended during the handshake was logged without an active channel: remember the ACK and send it right
+        // after the channel is accepted (FlushPendingJournalAck). The dongle keeps the journal until it gets the ACK.
+        if (!allowAck)
+        {
+            if (written > 0)
+            {
+                _log.Info($"JOURNAL rx count={written} last_seq={lastSeq}");
+            }
+
+            lock (_journalGate)
+            {
+                _journalPendingAck = lastSeq;
+            }
+
+            return;
+        }
+
+        // ACK only after every line of the batch was written to dongle.log. SendLine is the normal protocol path (not the
+        // OTA frame stream): one short line on the active channel, no wait for an answer, the heartbeat timer is untouched.
+        var acked = SendLine(ProtocolOut.JournalAck(lastSeq));
+        if (acked)
+        {
+            if (written > 0)
+            {
+                _log.Info($"JOURNAL rx count={written} last_seq={lastSeq}");
+            }
+        }
+        else
+        {
+            _log.Warn($"JOURNAL ack failed last_seq={lastSeq} (not connected or write error); the dongle keeps the journal and retries");
+        }
+    }
+
+    /// <summary>v0.7.14 (review m2): writes one [JOURNAL] line to dongle.log and reports whether it was actually
+    /// written. A logger that implements <see cref="ITryLogger"/> (FileLogger / CompositeLogger / ConsoleLogger do)
+    /// returns the real result of the write — a disk-full/ACL failure is observable and the batch is then NOT acknowledged
+    /// (the dongle keeps the journal and retries). A logger that does not implement it cannot report a failure: the
+    /// legacy Info is used (the pre-review behaviour; an exception is still a failure via the caller's catch).</summary>
+    private bool TryWriteJournalLine(string line)
+    {
+        if (_dongleLog is ITryLogger strict)
+        {
+            return strict.TryInfo(line);
+        }
+
+        _dongleLog.Info(line);
+        return true;
+    }
+
+    /// <summary>v0.7.14: sends the ACK of a batch that ended during the handshake, now that the channel has
+    /// been accepted. Without the ACK the dongle keeps the batch and repeats it on the next HELLO/GET (no loss, only a
+    /// duplicate).</summary>
+    private void FlushPendingJournalAck()
+    {
+        long? pending;
+        lock (_journalGate)
+        {
+            pending = _journalPendingAck;
+            _journalPendingAck = null;
+        }
+
+        if (pending is long lastSeq && !SendLine(ProtocolOut.JournalAck(lastSeq)))
+        {
+            _log.Warn($"JOURNAL ack failed last_seq={lastSeq} (not connected or write error); the dongle keeps the journal and retries");
+        }
+    }
+
+    /// <summary>Drops a partial journal batch and a deferred ACK of a previous connection. The dongle never received an
+    /// ACK for those events, so it keeps them in its ring and resends them on the next session.</summary>
+    private void ResetJournalBatch()
+    {
+        lock (_journalGate)
+        {
+            _journalBatch.Clear();
+            _journalBatchOverflow = false;
+            _journalPendingAck = null;
         }
     }
 

@@ -362,17 +362,17 @@ public class BootLoopTests
 
         Assert.True(result.Ok, $"{result.ErrorCode} {result.Detail}");
         Assert.Equal(FlashMode.NewBoard, result.Mode);
-        Assert.Equal("0.7.6", result.Version);
+        Assert.Equal("0.7.7", result.Version);
         Assert.Equal(1, env.Rom.DownloadModeEntries);
         Assert.Equal(1, env.Rom.PulseCalls);
         AssertPulsedOnLivePortOnly(env.Rom);
         Assert.Equal(1, env.Rom.ResetPulses);
         Assert.True(env.Rom.Rebooted);
         Assert.Equal("02:AA:BB:CC:DD:EE", result.Chip!.Mac);
-        Assert.Equal(1_571_024, result.Flash!.BytesWritten);
+        Assert.Equal(1_576_864, result.Flash!.BytesWritten);
         Assert.Equal(new[] { "bootloader", "partition_table", "app" }, result.Flash.SegmentsWritten.ToArray());
         Assert.NotNull(result.Hello);
-        Assert.Equal("0.7.6", result.Hello!.Firmware);
+        Assert.Equal("0.7.7", result.Hello!.Firmware);
         Assert.True(result.Hello.Ota);
         Assert.Equal("COM16", result.DonglePort);
         AssertSegmentsWritten(env.Rom, image);
@@ -382,7 +382,7 @@ public class BootLoopTests
         Assert.Contains(log, l => l.Contains("(esptool usb_jtag_bootloader_reset)", StringComparison.Ordinal));
         Assert.Contains(log, l => l.Contains("FLASH ROM auto-reset: download mode caught after 1 reset(s); SYNC ok", StringComparison.Ordinal));
         Assert.Contains(log, l => l.Contains("FLASH SYNC ok", StringComparison.Ordinal));
-        Assert.Contains(log, l => l.Contains("FLASH hello ok: fw=0.7.6 ota=1", StringComparison.Ordinal));
+        Assert.Contains(log, l => l.Contains("FLASH hello ok: fw=0.7.7 ota=1", StringComparison.Ordinal));
         Assert.Equal(1, env.TransportOpened); // one transport, reopened across the reset/pulse inside the flasher
     }
 
@@ -405,8 +405,8 @@ public class BootLoopTests
         Assert.Equal(1, env.Rom.DownloadModeEntries);
         Assert.Equal(1, env.Rom.PulseCalls);
         AssertPulsedOnLivePortOnly(env.Rom);
-        Assert.Equal("0.7.6", result.Hello!.Firmware);
-        Assert.Equal(1_571_024, result.Flash!.BytesWritten);
+        Assert.Equal("0.7.7", result.Hello!.Firmware);
+        Assert.Equal(1_576_864, result.Flash!.BytesWritten);
         AssertSegmentsWritten(env.Rom, image);
         Assert.Contains(log, l => l.Contains("FLASH ROM auto-reset 1/", StringComparison.Ordinal));
         Assert.Contains(log, l => l.Contains("closing the port, waiting for the ROM port (by VID/PID) and pulsing DTR/RTS on the live port", StringComparison.Ordinal));
@@ -436,14 +436,14 @@ public class BootLoopTests
         Assert.Equal(1, env.Rom.DownloadModeEntries);
         Assert.Equal(2, env.Rom.PulseCalls);
         AssertPulsedOnLivePortOnly(env.Rom);
-        Assert.Equal(1_571_024, result.Flash!.BytesWritten);
-        Assert.Equal("0.7.6", result.Hello!.Firmware);
+        Assert.Equal(1_576_864, result.Flash!.BytesWritten);
+        Assert.Equal("0.7.7", result.Hello!.Firmware);
         Assert.True(result.Hello.Ota);
         AssertSegmentsWritten(env.Rom, image);
         Assert.Contains(log, l => l.Contains("FLASH ROM auto-reset 1/3: the port vanished during the DTR/RTS pulse (TransportLost); reopening and repeating the pulse", StringComparison.Ordinal));
         Assert.Contains(log, l => l.Contains("FLASH ROM auto-reset 2/3: DTR/RTS pulse sent on the live port", StringComparison.Ordinal));
         Assert.Contains(log, l => l.Contains("FLASH ROM auto-reset: download mode caught after 2 reset(s); SYNC ok", StringComparison.Ordinal));
-        Assert.Contains(log, l => l.Contains("FLASH hello ok: fw=0.7.6 ota=1", StringComparison.Ordinal));
+        Assert.Contains(log, l => l.Contains("FLASH hello ok: fw=0.7.7 ota=1", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -573,8 +573,8 @@ public class BootLoopTests
         Assert.Equal(0, env.Rom.PulseCalls);
         Assert.Equal(0, env.Rom.RejectedPulseCalls);
         Assert.Equal(1, env.Rom.ResetPulses); // the post-flash RTS/EN reboot only
-        Assert.Equal(1_571_024, result.Flash!.BytesWritten);
-        Assert.Equal("0.7.6", result.Hello!.Firmware);
+        Assert.Equal(1_576_864, result.Flash!.BytesWritten);
+        Assert.Equal("0.7.7", result.Hello!.Firmware);
         AssertSegmentsWritten(env.Rom, image);
     }
 

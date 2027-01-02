@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -6,8 +7,17 @@ namespace AlicePC.Protocol;
 /// <summary>Builds agent → dongle protocol commands (exact wire format of protocol v2).</summary>
 public static class ProtocolOut
 {
+    /// <summary>v0.7.14: the HELLO advertises that the agent accepts the dongle's ring journal
+    /// (<c>@A|JOURNAL|…</c>, firmware 0.7.7+): <c>@A|HELLO|agent=&lt;ver&gt;|journal=1</c>. Older firmware ignores the extra
+    /// field; protocol v2 is unchanged. The dongle starts sending journal batches only after it has seen journal=1.</summary>
     public static string Hello(string agentVersion) =>
-        $"@A|HELLO|agent={SanitizeVersion(agentVersion)}";
+        $"@A|HELLO|agent={SanitizeVersion(agentVersion)}|journal=1";
+
+    /// <summary>v0.7.14: acknowledges a dongle journal batch — every event of the batch has been written to
+    /// dongle.log, so the dongle may drop the entries up to <paramref name="lastSeq"/>. Sent only after that write and
+    /// only on the active channel the batch arrived on; a normal protocol line, never part of the OTA stream.</summary>
+    public static string JournalAck(long lastSeq) =>
+        $"@A|JOURNAL|ACK|last_seq={lastSeq.ToString(CultureInfo.InvariantCulture)}";
 
     public const string Get = "@A|GET";
 

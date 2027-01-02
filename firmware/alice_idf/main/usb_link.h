@@ -61,6 +61,10 @@ esp_err_t usb_link_start(usb_link_line_cb_t cb);
 /* true, когда USB сконфигурирован хостом (SetConfiguration). Не зависит от DTR. */
 bool usb_link_mounted(void);
 
+/* 0.7.7: эпоха монтирования USB (растёт на каждом ATTACHED) —
+ * привязка capability журнала к конкретному подключению (агенту 0.7.14). */
+uint32_t usb_link_mount_epoch(void);
+
 /* Поставить строку протокола в TX-очередь (неблокирующе, из любой задачи,
  * включая Matter-callback). Задачу отправки выполняет задача usb_link.
  * Замена agentProtocolWriteLine(): строка без '\n'. */

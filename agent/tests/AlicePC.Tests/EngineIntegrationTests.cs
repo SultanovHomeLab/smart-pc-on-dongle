@@ -76,7 +76,7 @@ public class EngineIntegrationTests
 
         // Engine sends STATE|ON right after the handshake; the mock flips pc to 1 and reports STATE.
         Assert.True(await h.WaitUntilAsync(() => h.Engine.GetStatus().Pc?.Pc == true), h.Log.All);
-        Assert.Equal("@A|HELLO|agent=0.1.0-test", h.Mock.Received.First(l => l.StartsWith("@A|HELLO", StringComparison.Ordinal)));
+        Assert.Equal("@A|HELLO|agent=0.1.0-test|journal=1", h.Mock.Received.First(l => l.StartsWith("@A|HELLO", StringComparison.Ordinal)));
 
         Assert.True(h.Log.Contains("DONGLE connected port=tcp://127.0.0.1:"), h.Log.All);
         Assert.True(h.Log.Contains("RX @A|HELLO|fw=0.2.0|proto=2|lamps=4,5,6"), h.Log.All);

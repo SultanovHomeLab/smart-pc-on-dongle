@@ -303,10 +303,18 @@ static vprintf_like_t s_prev_vprintf;
 static char s_log_line[USB_LOG_BUF_SIZE];
 static volatile uint32_t s_log_drops;
 static volatile uint32_t s_frame_drops;
+/* 0.7.7: эпоха монтирования — capability журнала привязана к
+ * текущему подключению USB (см. usb_link_mount_epoch()). */
+static volatile uint32_t s_mount_epoch = 0;
 
 bool usb_link_mounted(void)
 {
     return tud_inited() && tud_mounted();
+}
+
+uint32_t usb_link_mount_epoch(void)
+{
+    return s_mount_epoch;
 }
 
 const char *usb_link_serial(void)
@@ -444,6 +452,10 @@ static void usb_device_event_cb(tinyusb_event_t *event, void *arg)
     (void)arg;
     switch (event->id) {
     case TINYUSB_EVENT_ATTACHED:
+        s_mount_epoch++;
+        if (s_mount_epoch == 0) {
+            s_mount_epoch = 1;
+        }
         ESP_LOGI(TAG, "USB_MOUNTED vid=0x%04X pid=0x%04X serial=%s",
                  ALICE_USB_VID, ALICE_USB_PID, s_serial);
         break;

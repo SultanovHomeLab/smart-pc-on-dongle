@@ -1,15 +1,29 @@
 # Changelog — Home Lab / Smart PC On Dongle
 
-Здесь — история **агента Smart PC** (Windows) и **прошивки донгла Smart PC On Dongle** (ESP32‑S3) с 0.5.0 по текущие версии: **агент 0.7.13** и **прошивка 0.7.6**.
-Версии агента и прошивки независимы; в разделе релизов лежат только актуальные файлы (`releases/agent-0.7.13/`, `releases/firmware-0.7.6/`), промежуточные версии доступны в истории git/по тегам и не публикуются отдельными папками. Формат — по мотивам Keep a Changelog; даты — 2026.
+Здесь — история **агента Smart PC** (Windows) и **прошивки донгла Smart PC On Dongle** (ESP32‑S3) с 0.5.0 по текущие версии: **агент 0.7.14** и **прошивка 0.7.7**.
+Версии агента и прошивки независимы; в разделе релизов лежат только актуальные файлы (`releases/agent-0.7.14/`, `releases/firmware-0.7.7/`), промежуточные версии доступны в истории git/по тегам и не публикуются отдельными папками. Формат — по мотивам Keep a Changelog; даты — 2026.
 
 Обозначения: **[A]** — агент, **[F]** — прошивка. SHA‑256: для текущих релизов — полные (см. `SHA256SUMS*` и `updates/*.json`), для архивных — первые 8 знаков.
 
 ## Текущие релизы
 
-**Зеркало и публикация:** GitHub — [`SultanovHomeLab/smart-pc-on-dongle`](https://github.com/SultanovHomeLab/smart-pc-on-dongle) (витрина, зеркало исходников и фидов); SourceCraft — [`sultanovhomelab/smart-pc-on-dongle`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle), релиз [`v0.7.13`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.13) (вложения: `SmartPC-Setup-0.7.13.exe`, `smartpc-0.7.6.bin`, `smartpc-full-0.7.6.bin` + автоархивы исходников). **В фидах GitHub** (`updates/agent.json`, `updates/firmware.json`) `setup_url` — ассет релиза SourceCraft (`sourcecraft.dev/api/attachments/<id>` → 302 → подписанный `storage.yandexcloud.net`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW: агент проверяет обновления по фидам GitHub, а скачивает Setup и образы прошивки с SourceCraft. Файлы в `releases/` на GitHub — копии для ручного скачивания. (0.7.8–0.7.10 — история; в 0.7.9 введены `setup_url`-ассет и `setup_fallback_url`.)
+**Зеркало и публикация:** GitHub — [`SultanovHomeLab/smart-pc-on-dongle`](https://github.com/SultanovHomeLab/smart-pc-on-dongle) (витрина, зеркало исходников и фидов); SourceCraft — [`sultanovhomelab/smart-pc-on-dongle`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle), релиз [`v0.7.14`](https://sourcecraft.dev/sultanovhomelab/smart-pc-on-dongle/releases/v0.7.14) (вложения: `SmartPC-Setup-0.7.14.exe`, `smartpc-0.7.7.bin`, `smartpc-full-0.7.7.bin` + автоархивы исходников). **В фидах GitHub** (`updates/agent.json`, `updates/firmware.json`) `setup_url` — ассет релиза SourceCraft (`sourcecraft.dev/api/attachments/<id>` → 302 → подписанный `storage.yandexcloud.net`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW: агент проверяет обновления по фидам GitHub, а скачивает Setup и образы прошивки с SourceCraft. Файлы в `releases/` на GitHub — копии для ручного скачивания. (0.7.8–0.7.10 — история; в 0.7.9 введены `setup_url`-ассет и `setup_fallback_url`.)
 
-### Агент 0.7.13 — 01.01.2027 [A]
+### Агент 0.7.14 — 02.01.2027 [A]
+
+**Журнал событий донгла в `dongle.log` (местное время по uptime, ACK только после успешной записи батча, окно handshake) + встроенная прошивка 0.7.7 (повтор WOL при пробуждении из гибернации + кольцевой журнал 64 события).** UI, S5 WOL, кнопки/крышка, совместимость Win10/11 и автообновление не менялись.
+
+- **Журнал событий донгла (прошивка 0.7.7+, агент 0.7.14+):** HELLO агента теперь `@A|HELLO|agent=<ver>|journal=1` (боевой `ProtocolOut.Hello` и probe `DongleHello`); донгл отдаёт журнал только агенту с `journal=1` в HELLO этой сессии. Кадры `@A|JOURNAL|seq=<n>|t=<uptime_ms>|ev=<TYPE>|<k>=<v>…` (ASCII ≤192 Б), конец батча `@A|JOURNAL|end=1|last_seq=<n>`, ACK `@A|JOURNAL|ACK|last_seq=<n>`. Новый `Protocol\DongleJournal.cs` (парсер `seq/t/ev`, `end=1|last_seq`, строка `I (<ms>)`, `BootWall`/`EventLocalTime`/`FormatEvent`). `AgentEngine` копит батч до `end=1`, пишет события в `dongle.log` строками **`[JOURNAL] <местное время> seq=… ev=… k=v…`** и шлёт ACK **только после успешной записи всего батча** (строгий логгер `ITryLogger.TryInfo` в `FileLogger`/`CompositeLogger`/`ConsoleLogger`; ошибка записи → ACK нет, донгл повторит позже). Битый кадр/невалидный end/переполнение батча (> `JournalBatchMax`, по умолчанию 4096) — без ACK. Журнал в окне handshake не теряется: батч логируется, ACK откладывается и уходит после установления канала; при неудачном handshake/дисконнекте отложенный ACK и частичный батч сбрасываются. В `agent.log` — одна строка на батч: `JOURNAL rx count=N last_seq=…`. Дубликаты не фильтруются (повторно присланный батч логируется снова).
+- **Местное время:** `t` — миллисекунды с загрузки донгла (`esp_timer_get_time()/1000`), не микросекунды; `bootWall = местное время приёма − I_ms` по свежим строкам `I (<ms>)` в `dongle.log` (якорь обновляется каждой свежей строкой, включая `HEAP_FREE_NOW` ~раз в 10 с и после ребута донгла), событие = `bootWall + t_ms`. После сна ПК (донгл не перезагружался) время верное. `I (<ms>)` — RTOS‑мс с квантом 10 мс (`CONFIG_LOG_TIMESTAMP_SOURCE_RTOS=y`, `FREERTOS_HZ=100`), `t` — `esp_timer` мс: расхождение ≤~0,1 с. Нет якоря/нереалистичный `t` → `[JOURNAL] t=<ms>ms …`. Защита от огромных uptime: `MaxUptimeMs = 10_000_000_000_000` (~317 лет), безопасные `TryBootWall`/`TryEventLocalTime` (никогда не бросают); событие с `t` в будущем > now+10 мин сбрасывает устаревший якорь.
+- **Встроенная прошивка — 0.7.7:** `smartpc-full-0.7.7.bin` 1 683 952 Б (`7C32F2B7…`), app `smartpc-0.7.7.bin` 1 552 880 Б (`F7ABBED3…`), загрузчик `38A0833A…` 20 912 Б и таблица разделов `4E68A9BF…` 3 072 Б — как в 0.7.6; манифест `A5B0B618…` 2 134 Б (`0.7.7`/77, releasedAt `2027-01-02T08:32:24Z`, notes); `smartpc-full-0.7.6.bin` удалён. `EmbeddedFirmware`/`AlicePC.Core.csproj`/`L10n` (`flash.imageBuiltIn` — «Встроенная (0.7.7)» / “Built-in (0.7.7)»); QR/параметры сопряжения не менялись.
+- **Где видно:** мастер «Прошить или восстановить плату…» — «Встроенная (0.7.7)»; `dongle.log` — `[JOURNAL]`; `agent.log` — `JOURNAL rx …`; манифест/notes 0.7.7. **Прошивка 0.7.6 журнал не шлёт** — строки появятся только после OTA до 0.7.7 (фид `updates/firmware.json`).
+- **EN — зеркало:** dongle event journal in `dongle.log` with local time (uptime anchor), ACK only after the batch is written, handshake window, huge-uptime guard; built-in firmware 0.7.7 (WOL retry + ring journal).
+- **Проверено (headless):** **810 тестов** ×3 (775 из 0.7.13 + 35 новых `DongleJournalTests`: 23 факта + теория на 12 невалидных кадров); обновлены `ProtocolTests`/`EngineIntegrationTests`/`TestSupport` под `|journal=1`, `FlashBoardTests`/`BootLoopTests`/`LocalizationTests` под встроенную 0.7.7, `ScmAndPowerTests` → 0.7.14; сборка 0.7.14 (App 0 ошибок/0 предупреждений, publish log 0 Б), VersionInfo exe `0.7.14.0`/`0.7.14`. **0.7.14 живьём ещё не проверялся** — живой тест 0.7.13→0.7.14, OTA 0.7.6→0.7.7 и журнал в `dongle.log` впереди; на плате на момент сборки 0.7.6.
+- **Ревью:** 0.7.14 — **ПРИНЯТО** (Blocker 0, Major 0, Minor 0, Nit 0; m1–m3 и Nit'ы ревью исправлены и проверены дельта‑ревью); прошивка 0.7.7 — **ПРИНЯТЬ** (0/0/0, Nit 5).
+- **Файлы:** `releases/agent-0.7.14/` — `SmartPC-Setup-0.7.14.exe` 62 900 731 Б (`6B94EBC5…`), `SmartPC.exe` 67 584 010 Б (`E51C71D7…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`); `releases/firmware-0.7.7/` — `smartpc-0.7.7.bin`, `smartpc-full-0.7.7.bin`, `smartpc-0.7.7_bootloader.bin`, `smartpc-0.7.7_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS` (5/5). `releases/agent-0.7.13/` и `releases/firmware-0.7.6/` удалены (в `releases/` только 0.7.14 и 0.7.7).
+- **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.14`; фиды — на GitHub (`updates/agent.json` → 0.7.14, `updates/firmware.json` → 0.7.7 — обновляет сопровождающий при публикации), `setup_url` — ассет SourceCraft (`/api/attachments/<id>`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
+
+### Агент 0.7.13 — 01.01.2027 [A] — предыдущий релиз (в `releases/` заменён 0.7.14; см. историю ниже)
 
 **Встроенная прошивка 0.7.6 для «Прошить новую плату» / «Восстановить мою плату» + новая иконка трея (0.7.12 + только встроенный образ, иконки и версия; код агента — S5 WOL, кнопки/крышка, совместимость Win10/11, автообновление — не менялся).**
 
@@ -25,7 +39,7 @@
 - **Файлы:** `releases/agent-0.7.13/` — `SmartPC-Setup-0.7.13.exe` 62 887 265 Б (`C42EE89A…`), `SmartPC.exe` 67 576 673 Б (`36796347…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`); `releases/firmware-0.7.6/` — `smartpc-0.7.6.bin`, `smartpc-full-0.7.6.bin`, `smartpc-0.7.6_bootloader.bin`, `smartpc-0.7.6_partition_table.bin`, `smartpc-manifest.json`, `SHA256SUMS` (5/5). `releases/agent-0.7.12/` и `releases/firmware-0.7.5/` удалены (в `releases/` только 0.7.13 и 0.7.6).
 - **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.13`; фиды — на GitHub (`updates/agent.json` → 0.7.13, `updates/firmware.json` → 0.7.6 — обновляет сопровождающий при публикации), `setup_url` — ассет SourceCraft (`/api/attachments/<id>`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
 
-### Агент 0.7.12 — 01.01.2027 [A] — предыдущий релиз (в `releases/` заменён 0.7.13; см. историю ниже)
+### Агент 0.7.12 — 01.01.2027 [A] — история (в `releases/` заменён 0.7.13, затем 0.7.14; см. историю ниже)
 
 **Пробуждение из полного выключения (S5) по WOL, действия кнопок/крышки с учётом реально имеющихся устройств, скрытые настройки кнопок и совместимость системных команд с Windows 10 и Windows 11 (0.7.11 + новый функционал; встроенная прошивка 0.7.5 не менялась).**
 
@@ -46,7 +60,7 @@
 - **Файлы (архив; в текущем `releases/` не хранятся):** `releases/agent-0.7.12/` — `SmartPC-Setup-0.7.12.exe` 62 877 202 Б (`98CFC25B…`), `SmartPC.exe` 67 567 844 Б (`5CA93E5C…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`). В `releases/` сейчас только 0.7.13 и прошивка 0.7.6.
 - **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.12`; фиды — на GitHub, `setup_url` — ассет SourceCraft (`/api/attachments/<id>`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
 
-### Агент 0.7.11 — 31.12.2026 [A] — история (в `releases/` заменён 0.7.12, затем 0.7.13; см. историю ниже)
+### Агент 0.7.11 — 31.12.2026 [A] — история (в `releases/` заменён 0.7.12, затем 0.7.13 и 0.7.14; см. историю ниже)
 
 **Ясные формулировки проверки обновлений: каждая строка с версией называет владельца — агент или прошивка донгла (0.7.10 + только тексты).**
 
@@ -63,7 +77,7 @@
 - **Файлы (архив; в текущем `releases/` не хранятся):** `releases/agent-0.7.11/` — `SmartPC-Setup-0.7.11.exe` 62 855 391 Б (`E7060525…`), `SmartPC.exe` 67 554 353 Б (`EDFA1E54…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`).
 - **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.11`; фиды — на GitHub, `setup_url` — ассет SourceCraft (`/api/attachments/<id>`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
 
-### Агент 0.7.10 — 31.12.2026 [A] — история (в `releases/` заменён 0.7.11, затем 0.7.12 и 0.7.13; см. историю ниже)
+### Агент 0.7.10 — 31.12.2026 [A] — история (в `releases/` заменён 0.7.11, затем 0.7.12, 0.7.13 и 0.7.14; см. историю ниже)
 
 **Технический выпуск: та же функциональность, что в 0.7.9; версия поднята для проверки живого самообновления 0.7.9→0.7.10.**
 
@@ -73,7 +87,7 @@
 - **Файлы (архив; в текущем `releases/` не хранятся):** `releases/agent-0.7.10/` — `SmartPC-Setup-0.7.10.exe` 62 851 861 Б (`3FF23D79…`), `SmartPC.exe` 67 554 179 Б (`AF66A883…`), `README.md` (публичный), `SHA256SUMS.txt` (4/4), `THIRD-PARTY-NOTICES.txt` 1 564 Б (`3BEF7DAE…`). `releases/agent-0.7.9/` из репозитория удалён (0.7.9 — история; в `releases/` только 0.7.10 и прошивка 0.7.5).
 - **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.10`; фиды — на GitHub, `setup_url` — ассет SourceCraft (`/api/attachments/<id>`), `setup_fallback_url` — GitHub raw, `exe_url`/`full_url`/`app_url` — SourceCraft RAW.
 
-### Агент 0.7.9 — 31.12.2026 [A] — история (в `releases/` заменён 0.7.10, затем 0.7.11, 0.7.12 и 0.7.13; см. историю ниже)
+### Агент 0.7.9 — 31.12.2026 [A] — история (в `releases/` заменён 0.7.10, затем 0.7.11, 0.7.12, 0.7.13 и 0.7.14; см. историю ниже)
 
 **Быстрая многопоточная загрузка Setup, «Обновить агент из файла…», исправления m2/M1 и одна кнопка мастера.**
 
@@ -107,7 +121,18 @@
 - **Зеркало и живая проверка:** 0.7.8 установлен вручную из `SmartPC-Setup-0.7.8.exe` (`68BC6334…`; данные/сопряжение сохранены, служба и трей 0.7.8, донгл на COM16 с прошивкой 0.7.5). Живой тест самообновления «кнопкой» 0.7.7→0.7.8 **не прошёл из‑за канала**: GitHub raw ~100–140 КБ/с → тайм‑аут 300 с (скачано ~19,5 из 62,8 МБ); SourceCraft RAW ~170–200 КБ/с → обрыв соединения (`ResponseEnded`) через ~2,5 мин. **Ограничение 0.7.8:** загрузка Setup — один поток с общим тайм‑аутом 300 с; на медленном канале может не уложиться или оборваться — тогда установите 0.7.8 вручную из `releases/agent-0.7.8/` (GitHub) или из релиза `v0.7.8` на SourceCraft. В 0.7.9 планируются многопоточная загрузка, докачка и прогресс (0.7.9 не выпущена).
 - **0.7.7 — промежуточная тестовая сборка** (для живого теста самообновления 0.7.7→0.7.8), отдельно не публикуется; функциональность 0.7.7 входит в 0.7.8.
 
-### Прошивка 0.7.6 — 01.01.2027 [F]
+### Прошивка 0.7.7 — 02.01.2027 [F]
+
+**Повтор WOL при пробуждении из гибернации + кольцевой журнал событий (64 записи, `@A|JOURNAL`/ACK); встроена в агент 0.7.14.**
+
+- **Повтор WOL в pending:** донгл повторяет WOL каждые ~10 с, пока ПК не подтвердит включение (первый пакет — WOL + HID/пробел один раз + `EV|WAKE`, как раньше; повторы — только WOL, `retry=1`, `try=N`, без HID и `EV|WAKE`; до 120 с — до 11 повторов; при `wol_enabled=0` повторов нет; остановка — `STATE|ON/OFF`, Off, `WAKE_TIMEOUT`, boot, поколение pending). Логи `WOL_RETRY attempt=N …`, `WOL_RETRY_SKIP reason=…`; результат WOL (`sent/failed/ip/err`) пишется в журнал.
+- **Кольцевой журнал (RAM, 64 записи):** `JournalEntry gJournalRing[64]` (5 120 Б BSS), `t_ms` — `esp_timer` мс, `seq` с 1, запись через `journalAdd` под `portMUX`; при переполнении затираются старые; без heap. Выдача — отдельная задача `agent_journal` (стек 3072 Б, темп ~1 строка/20 мс): `@A|JOURNAL|seq=<n>|t=<uptime_ms>|ev=<TYPE>|<k>=<v>…` (≤136 Б ≤192), `@A|JOURNAL|end=1|last_seq=<n>`; ACK `@A|JOURNAL|ACK|last_seq=<n>` очищает `seq ≤ last_seq`, только в ожидании ACK, с соединения батча и при `last_seq ≤ batchLast`; при смене транспорта/снятой capability — `JOURNAL_TX_ABORT`, записи целы, полный батч переотдаётся; таймаут ACK 10 с, повтор — по следующему `HELLO`/`GET`; новые события во время выдачи не теряются. Доступ — только агенту с `journal=1` в `HELLO` этой сессии; `HELLO` донгла содержит `|journal=1`; `usb_link_mount_epoch()` — эпоха монтирования USB. 14 типов событий: `ALICE_CMD`, `WAKE_START`, `WOL`, `HID`, `WAKE`, `WAKE_TIMEOUT`, `AGENT_STATE`, `MAIN_OFF`, `MAIN_OFF_CANCELLED`, `WIFI_UP`/`WIFI_DOWN`, `USB_MOUNTED`/`USB_UNMOUNTED`, `HEARTBEAT_TIMEOUT`.
+- **Не менялись:** сопряжение, QR (`MT:-24J0S0.038Y617P910` / `12863436235`, discriminator 1443 / passcode 59371482), AUTH‑тег `HomeLab-AUTH-v1`, OTA, канал `EV|…` (кроме повторов WOL на стороне донгла), `sdkconfig`/`sdkconfig.defaults`/`partitions.csv`/`wifi_stack_patch.c`/`ota_update.c`/`alice_net.c`/`led_status.c`.
+- **Артефакты:** `smartpc-0.7.7.bin` 1 552 880 Б (`F7ABBED3…`), `smartpc-full-0.7.7.bin` 1 683 952 Б (`7C32F2B7…`), `smartpc-0.7.7_bootloader.bin` 20 912 Б (`38A0833A…`), `smartpc-0.7.7_partition_table.bin` 3 072 Б (`4E68A9BF…`), `smartpc-manifest.json` 2 134 Б (`A5B0B618…`; `0.7.7`/77, releasedAt `2027-01-02T08:32:24Z`, notes), `SHA256SUMS` (5/5). Bootloader и таблица разделов — байт‑в‑байт как в 0.7.6; app +5 840 Б к 0.7.6. Версия для Яндекса — **77** (появится после OTA; на плате пока 0.7.6 → 76).
+- **Проверено:** принято ревью — **ПРИНЯТЬ 0.7.7** (Blocker 0, Major 0, Minor 0, Nit 5; m1 ревью — привязка батча к соединению в SENDING и ACK ≤ `batchLast` — исправлена пересборкой 13:32, pre‑fix артефакты не использованы); release selftest **12/12 PASS**; `wifi_net_selftest` **438/0** (385/0 в 0.7.6 + 53 новых: раздел 20 — 33 проверки 0.7.7 + 20 — исправление m1); сборка 0 ошибок, 2 известных Kconfig‑warning; ELF `movi.n a8, 77`; full = boot+PT+app побайтно; BSS +5 120 Б, задача журнала ~3,3 КБ из heap. **На плате 0.7.7 ещё не проверялась** — OTA 0.7.6→0.7.7 и живой сценарий гибернации впереди; рантайм-heap/стеки на железе не измерялись; реальный обмен `@A|JOURNAL` с агентом проверен mock/юнит‑тестами. Причина прошлого сбоя пробуждения (10:32–12:24) не установлена — это митигация; ранний детект по USB/сети отложен.
+- **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.14`; `updates/firmware.json` → 0.7.7 (обновляет сопровождающий при публикации).
+
+### Прошивка 0.7.6 — 01.01.2027 [F] — история (в `releases/` заменена 0.7.7; встроена в агент 0.7.13)
 
 **Гигиена/defense‑in‑depth: отключены тестовые опции Matter; сопряжение, QR и функции ПК не менялись. Встроена в агент 0.7.13.**
 
@@ -116,7 +141,7 @@
 - **Проверено:** принято ревью — **ПРИНЯТЬ 0.7.6** (Blocker 0, Major 0, Minor 0, Nit 3); release selftest **12/12 PASS**; `wifi_net_selftest` 385/0 (регрессия неизменённого кода); сборка 1718 шагов, 0 ошибок, 2 известных warning; boot/PT побайтно равны 0.7.5; full = boot+PT+app, NVS/phy/ota — 0xFF. **На плате 0.7.6 проверена живьём:** OTA 0.7.5→0.7.6 из агента 0.7.13 (02.01.2027, 00:06:14–00:06:50) — `OTA|OK|size=1547040|sha256=b1d2e6c0…|slot=ota_1|version=0.7.6|reboot=1` → `HELLO fw=0.7.6` → `OTA done: dongle reconnected with fw=0.7.6`; `status`: `dongle.firmware 0.7.6`; `config.json` и сопряжение сохранены; `FW_REPORT attrs=SoftwareVersion attempt=2 err=0`; в Яндексе 76 ожидается/подтверждается пользователем. Полный цикл «сброс сопряжения → добавить» на 0.7.6 и прошивка новой платы встроенной 0.7.6 на железе не повторялись (код не менялся; тесты/моки).
 - **Зеркало:** SourceCraft `sultanovhomelab/smart-pc-on-dongle`, релиз `v0.7.13`; `updates/firmware.json` → 0.7.6 (обновляет сопровождающий при публикации).
 
-### Прошивка 0.7.5 — 31.12.2026 [F] — история (в `releases/` заменена 0.7.6)
+### Прошивка 0.7.5 — 31.12.2026 [F] — история (в `releases/` заменена 0.7.6, затем 0.7.7)
 
 **0.7.5 — исправлено:** перезагрузка донгла при первом добавлении в «Дом с Алисой». Причина — переполнение стека задачи Wi‑Fi при выводе логов (стек 6656 Б зашит в драйвере) и гонка в лог‑хуке ESP_LOG→USB CDC. Стек Wi‑Fi увеличен на 3072 Б (6656→9728), лог‑хук переписан на потокобезопасный (мьютекс, без общего буфера накопителя). Проверено: 8 первых добавлений подряд (6 на диагностической сборке + 2 на финальной 0.7.5) без паник и перезагрузок, POWERON, `RESET_REASON`/`FW_REPORT` в норме. Яндекс: версия 75.
 

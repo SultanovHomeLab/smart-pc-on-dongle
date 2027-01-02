@@ -12,6 +12,15 @@ public interface ILogger
     void Error(string message);
 }
 
+/// <summary>v0.7.14 (review m2): optional strict INFO write for lines that must be persisted before a protocol
+/// action (the dongle journal ACK). <see cref="TryInfo"/> returns false when the line was NOT written (disk full, ACL,
+/// ...). A logger that does not implement this interface cannot report a failure; callers then fall back to
+/// <see cref="ILogger.Info"/> (the pre-review behaviour).</summary>
+public interface ITryLogger
+{
+    bool TryInfo(string message);
+}
+
 public sealed class NullLogger : ILogger
 {
     public static readonly NullLogger Instance = new();
@@ -33,7 +42,7 @@ public sealed class NullLogger : ILogger
     }
 }
 
-public sealed class ConsoleLogger : ILogger
+public sealed class ConsoleLogger : ILogger, ITryLogger
 {
     private readonly object _lock = new();
     private readonly bool _includeDebug;
@@ -57,23 +66,28 @@ public sealed class ConsoleLogger : ILogger
 
     public void Error(string message) => Write("ERROR", message);
 
-    private void Write(string level, string message)
+    /// <summary>v0.7.14 (review m2): strict INFO — false when the console write failed (no console attached).</summary>
+    public bool TryInfo(string message) => Write("INFO", message);
+
+    private bool Write(string level, string message)
     {
         lock (_lock)
         {
             try
             {
                 Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} [{level}] {message}");
+                return true;
             }
             catch
             {
                 // no console attached
+                return false;
             }
         }
     }
 }
 
-public sealed class CompositeLogger : ILogger
+public sealed class CompositeLogger : ILogger, ITryLogger
 {
     private readonly ILogger[] _loggers;
 
@@ -113,13 +127,44 @@ public sealed class CompositeLogger : ILogger
             logger.Error(message);
         }
     }
+
+    /// <summary>v0.7.14 (review m2): strict INFO — true only when every part that can report a failure
+    /// succeeded; a part that is not an <see cref="ITryLogger"/> is written best-effort (Info) and cannot fail the result
+    /// (an exception from it still counts as a failure).</summary>
+    public bool TryInfo(string message)
+    {
+        var ok = true;
+        foreach (var logger in _loggers)
+        {
+            if (logger is ITryLogger strict)
+            {
+                if (!strict.TryInfo(message))
+                {
+                    ok = false;
+                }
+            }
+            else
+            {
+                try
+                {
+                    logger.Info(message);
+                }
+                catch
+                {
+                    ok = false;
+                }
+            }
+        }
+
+        return ok;
+    }
 }
 
 /// <summary>
 /// Thread-safe file logger with size-based rotation. Current file: &lt;name&gt;.log; backups:
 /// &lt;base&gt;.1.log .. &lt;base&gt;.N.log. Logging failures never crash the caller.
 /// </summary>
-public sealed class FileLogger : ILogger
+public sealed class FileLogger : ILogger, ITryLogger
 {
     private readonly object _lock = new();
     private readonly string _path;
@@ -155,7 +200,12 @@ public sealed class FileLogger : ILogger
 
     public void Error(string message) => Write("ERROR", message);
 
-    private void Write(string level, string message)
+    /// <summary>v0.7.14 (review m2): strict INFO — returns false when the line was NOT written (the regular
+    /// Info swallows the error so a logger never takes the service down; this method makes the failure observable for
+    /// callers that must not continue — e.g. the dongle journal ACK waits for a successful write).</summary>
+    public bool TryInfo(string message) => Write("INFO", message);
+
+    private bool Write(string level, string message)
     {
         // Strip CR/LF and other control characters (ESC/ANSI sequences from dongle debug lines) so every record
         // stays a single plain-text line; tabs are kept. This is log hygiene only, not protocol filtering.
@@ -183,10 +233,12 @@ public sealed class FileLogger : ILogger
                 Directory.CreateDirectory(_directory);
                 RotateIfNeeded(bytes);
                 File.AppendAllText(_path, line, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                return true;
             }
             catch
             {
                 // A logger must never take the service down (e.g. disk full or ACL issue).
+                return false;
             }
         }
     }

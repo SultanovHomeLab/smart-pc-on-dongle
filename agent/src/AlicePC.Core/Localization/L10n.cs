@@ -530,7 +530,7 @@ public static class L10n
         Add("flash.portMultiple", "Найдено несколько плат — выберите нужную в списке.", "Several boards found — choose the one to flash.");
         Add("flash.portRomWithDongle", "Плата найдена: {0}. Текущий донгл ({1}) останется без изменений.", "Board found: {0}. The current dongle ({1}) will stay untouched.");
         Add("flash.image", "Прошивка:", "Firmware:");
-        Add("flash.imageBuiltIn", "Встроенная (0.7.6)", "Built-in (0.7.6)");
+        Add("flash.imageBuiltIn", "Встроенная (0.7.7)", "Built-in (0.7.7)");
         Add("flash.imageManifest", "Скачать по ссылке из «Обновления»", "Download from the “Update” link");
         Add("flash.imageFile", "Выбрать файл…", "Choose file…");
         Add("flash.imageFileDialogTitle", "Выберите файл прошивки платы", "Select the board firmware file");

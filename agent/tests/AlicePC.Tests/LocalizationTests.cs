@@ -425,9 +425,9 @@ public class LocalizationTests
         Assert.Contains("If the board was paired", L10n.Get("en", "flash.resultRecovery"));
         Assert.Contains("if it was not", L10n.Get("en", "flash.resultRecovery"));
         Assert.Contains("Show pairing QR", L10n.Get("en", "flash.resultRecovery"));
-        // v0.7.13: the built-in image is the 0.7.6 firmware (fwVersionNumber=76).
-        Assert.Equal("Встроенная (0.7.6)", L10n.Get("ru", "flash.imageBuiltIn"));
-        Assert.Equal("Built-in (0.7.6)", L10n.Get("en", "flash.imageBuiltIn"));
+        // v0.7.14: the built-in image is the 0.7.7 firmware (fwVersionNumber=77).
+        Assert.Equal("Встроенная (0.7.7)", L10n.Get("ru", "flash.imageBuiltIn"));
+        Assert.Equal("Built-in (0.7.7)", L10n.Get("en", "flash.imageBuiltIn"));
         Assert.Contains("Повторить", L10n.Get("ru", "flash.btnRetry"));
         Assert.Contains("Do not power off", L10n.Get("en", "flash.warning"));
         Assert.Contains("Yandex Home", L10n.Get("en", "flash.resultNew"));

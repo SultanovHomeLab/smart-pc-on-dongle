@@ -279,6 +279,10 @@ internal sealed class MockDongle : IAsyncDisposable
     /// <summary>When true the mock ignores @A|TEST|WOL completely (no EV|WAKE) — used for the TEST WOL timeout test.</summary>
     public bool IgnoreTestWol { get; set; }
     public bool SendBootNoiseOnConnect { get; set; } = true;
+    /// <summary>v0.7.14: lines sent right after the agent's HELLO and BEFORE the mock's own HELLO+STATE reply —
+    /// simulates firmware 0.7.7 flushing its ring journal as soon as it sees journal=1 (inside the agent's handshake
+    /// window). Null/empty = the normal mock behaviour (no journal).</summary>
+    public IReadOnlyList<string>? JournalOnHello { get; set; }
     public Action<string>? OnCommand { get; set; }
 
     // v0.4.0 mock Wi‑Fi dongle (all opt-in; defaults keep the 0.3.x TCP-dev mock behaviour):
@@ -1162,6 +1166,14 @@ internal sealed class MockDongle : IAsyncDisposable
         switch (tokens[1])
         {
             case "HELLO":
+                if (JournalOnHello is { Count: > 0 })
+                {
+                    foreach (var journalLine in JournalOnHello)
+                    {
+                        await SendLineAsync(journalLine).ConfigureAwait(false);
+                    }
+                }
+
                 if (RespondToHello)
                 {
                     await SendHelloAndStateAsync().ConfigureAwait(false);

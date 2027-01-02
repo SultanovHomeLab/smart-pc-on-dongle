@@ -1,6 +1,6 @@
 # Протокол донгл ↔ Windows-агент (`@A|` v2)
 
-Актуально для **агента Smart PC 0.7.13** и **прошивки Smart PC On Dongle 0.7.6**. Изменения протокола — только с увеличением `proto`.
+Актуально для **агента Smart PC 0.7.14** и **прошивки Smart PC On Dongle 0.7.7**. Изменения протокола — только с увеличением `proto`.
 Связанные документы: [архитектура](architecture.md), [OTA](protocol.md#ota-протокол), [автообновления](updates.md), [ADR-0004](adr/ADR-0004-usb-hid-wol-agent.md).
 
 ## Транспорт и кадрирование
@@ -17,7 +17,8 @@
 
 | Команда | Ответ | Смысл |
 |---|---|---|
-| `@A\|HELLO\|agent=<ver>` | `HELLO` + `STATE` | рукопожатие/обновление статуса после подключения |
+| `@A\|HELLO\|agent=<ver>[\|journal=1]` | `HELLO` + `STATE` | рукопожатие/обновление статуса после подключения; `journal=1` (агент 0.7.14+, прошивка 0.7.7+) — запрос журнала событий донгла |
+| `@A\|JOURNAL\|ACK\|last_seq=<n>` | — (ответа нет) | подтверждение получения и записи батча журнала (агент 0.7.14+); донгл очищает записи с `seq ≤ last_seq` |
 | `@A\|GET` | `HELLO` + `STATE` | запросить снимок состояния |
 | `@A\|STATE\|ON` | — (при изменении — `STATE`) | ПК работает; heartbeat каждые **5 с**; обновляет `lastOn` |
 | `@A\|STATE\|OFF` | — (при изменении — `STATE`) | ПК выключен/уходит в сон; без запуска действий |
@@ -38,7 +39,9 @@ Legacy (для отладки/скриптов; агент не использу
 
 | Строка | Когда | Поля |
 |---|---|---|
-| `@A\|HELLO\|fw=<ver>\|proto=2\|lamps=<ep>,<ep>,<ep>\|wol=<0\|1>\|mac=<12HEX\|->\|hid=<…>\|wol_enabled=<0\|1>\|hid_enabled=<0\|1>\|ota=1\|net=<0\|1>\|net_ver=<0\|1>` | ответ на `HELLO`/`GET`, при старте (best effort) | `lamps` — ID «лампочек» (4,5,6); `wol` — capability (1 = WOL поддерживается); `mac` — целевой MAC WOL или `-`; `hid` — выбранная клавиша; `ota` — поддержка OTA (0.3.0+); `net`/`net_ver` — сеть и её версия (0.4.0+; на старте возможен транзитный `net=0` до ~2 с) |
+| `@A\|HELLO\|fw=<ver>\|proto=2\|lamps=<ep>,<ep>,<ep>\|wol=<0\|1>\|mac=<12HEX\|->\|hid=<…>\|wol_enabled=<0\|1>\|hid_enabled=<0\|1>\|ota=1\|net=<0\|1>\|net_ver=<0\|1>\|journal=1>` | ответ на `HELLO`/`GET`, при старте (best effort) | `lamps` — ID «лампочек» (4,5,6); `wol` — capability (1 = WOL поддерживается); `mac` — целевой MAC WOL или `-`; `hid` — выбранная клавиша; `ota` — поддержка OTA (0.3.0+); `net`/`net_ver` — сеть и её версия (0.4.0+; на старте возможен транзитный `net=0` до ~2 с) |
+| `@A\|JOURNAL\|seq=<n>\|t=<uptime_ms>\|ev=<TYPE>\|<k>=<v>…` | после `HELLO` с `journal=1` или `GET` при активной capability, если журнал не пуст (прошивка 0.7.7+) | событие журнала донгла; `t` — миллисекунды с загрузки донгла (`esp_timer`); доп. поля `k=v` в порядке провода; строка ≤136 Б |
+| `@A\|JOURNAL\|end=1\|last_seq=<n>` | конец батча журнала | `last_seq` — `seq` последнего события батча; пустой журнал — `end` не отправляется |
 | `@A\|STATE\|pc=<0\|1>\|pending=<0\|1>\|sel=<ep>\|lamps=<ep>:<0\|1>,…` | при изменении `pc`/`pending`/`sel`/ламп; после `HELLO`/`GET` | `pc` — основной OnOff (фактический или оптимистичный при `pending=1`); `sel` — выбранная лампа |
 | `@A\|EV\|MAIN_OFF\|sel=<ep>` | команда Off/Toggle-в-Off на ep1, когда до неё `pc=1` и `pending=0` | агент выполняет действие, назначенное лампе `sel`; ровно одно событие на команду; при Off, когда уже `pc=0`, не отправляется |
 | `@A\|EV\|WAKE\|wol=<0\|1>\|hid=<0\|1>\|hid_mounted=<0\|1>\|reason=<cmd\|test>` | после попытки пробуждения | `wol=1` — WOL отправлен; `hid=1` — HID-импульс; `hid_mounted` — был ли HID смонтирован |
@@ -50,13 +53,25 @@ Legacy (для отладки/скриптов; агент не использу
 Примеры:
 
 ```
-@A|HELLO|fw=0.7.6|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1
+@A|HELLO|fw=0.7.7|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1|journal=1
 @A|STATE|pc=1|pending=0|sel=6|lamps=4:0,5:0,6:1
 @A|EV|MAIN_OFF|sel=6
 @A|EV|WAKE|wol=1|hid=1|hid_mounted=1|reason=cmd
 ```
 
 После `HELLO` агент получает `HELLO` и `STATE`, применяет `CONFIG` (MAC/HID), если его данные отличаются от полученных, и начинает heartbeat `STATE|ON` (служба работает = ПК работает). Если ПК засыпает/выключается, служба шлёт `STATE|OFF`; после резюме/старта — снова `STATE|ON`.
+
+## Журнал событий донгла (прошивка 0.7.7+, агент 0.7.14+)
+
+- Донгл ведёт в RAM **кольцевой** журнал последних событий (**64** записи; при переполнении затираются самые старые, `seq` монотонный с 1). Назначение — разбор того, что донгл делал, пока ПК спал (тогда агент не читал USB CDC). Журнал не переживает перезагрузку донгла.
+- Агент 0.7.14+ добавляет в `HELLO` `|journal=1`: `@A|HELLO|agent=0.7.14|journal=1`. Донгл отправляет журнал только такому агенту (capability — из `HELLO` этой сессии; при смене эпохи USB/TCP снимается); старые агенты журнал не получают. `HELLO` донгла содержит `|journal=1` (совместимое поле; старые агенты его игнорируют).
+- Донгл → агент (после `HELLO` с `journal=1` или `GET` при активной capability, если журнал не пуст; ASCII ≤192 Б; `t` — **миллисекунды от старта донгла** по `esp_timer_get_time()/1000`):
+  - `@A|JOURNAL|seq=<n>|t=<uptime_ms>|ev=<TYPE>|<k>=<v>…` — событие; дополнительные поля `k=v` в порядке провода; например `@A|JOURNAL|seq=12|t=37267147|ev=WOL|sent=12|failed=0|retry=0|ip=192.168.1.50`. Максимальная длина строки — 136 Б.
+  - `@A|JOURNAL|end=1|last_seq=<n>` — конец батча. Пустой журнал — `end` не отправляется.
+- Агент → донгл: `@A|JOURNAL|ACK|last_seq=<n>` — подтверждение получения и записи батча в лог. Донгл очищает записи с `seq ≤ last_seq` (события, пришедшие во время выдачи, остаются); ACK принимается только в ожидании ACK, с соединения батча и при `last_seq ≤ batchLast`; чужой/некорректный ACK отклоняется (`JOURNAL_ACK rejected reason=conn_changed|bad_last_seq`). Нет ACK за ~10 с → записи остаются и будут повторены позже (по следующему `HELLO`/`GET`; повторно — только по триггеру, не по внутреннему таймеру). Новые события во время выдачи не теряются. Выдача привязана к соединению: при смене транспорта/реконнекте/снятии capability — `JOURNAL_TX_ABORT … reason=conn_changed|capability_lost|no_transport|send_failed stage=line|end`, `end` не шлётся, записи целы, полный батч переотдаётся на новом соединении с самой ранней записи.
+- **Типы событий и поля:** `ALICE_CMD` (`cmd=ON|OFF|TOGGLE`), `WAKE_START` (`reason=cmd|pending=1`), `WOL` (`sent`, `failed`, `retry=0|1`, `ip`, `try=N` только у повтора, `err=no_mac|no_ip|socket|send_failed`, `test=1`), `HID` (`sent`, `mounted`, `unavail`, `key=SPACE|ESC|RCLICK`, `test`), `WAKE` (`wol`, `hid`, `mounted`, `reason=cmd|test`), `WAKE_TIMEOUT` (`age_ms`, `pc=0`), `AGENT_STATE` (`on=0|1`, `source=agent|legacy`, `pending_cleared=1`), `MAIN_OFF` (`sel`, `action`), `MAIN_OFF_CANCELLED` (`pending=1`), `WIFI_UP` (`ip`, `changed=1`), `WIFI_DOWN` (`ip`), `USB_MOUNTED`/`USB_UNMOUNTED`, `HEARTBEAT_TIMEOUT` (`age_ms`). События пишутся всегда, в том числе когда агент спит/отсутствует; Wi‑Fi/USB-события — поллинг раз в 1 с.
+- **Восстановление времени агентом:** своего RTC у донгла нет. В логах ESP-IDF префикс `I (<n>)` — **миллисекунды** с загрузки (не микросекунды), но при `CONFIG_LOG_TIMESTAMP_SOURCE_RTOS=y`, `FREERTOS_HZ=100` это RTOS-мс с квантованием 10 мс (`base + ticks×10 мс`), а `t` — `esp_timer` мс; шкалы не бит-в-бит одинаковы, расхождение порядка **≤~0,1 с** — для хронологии журнала не критично. Агент считает `bootWall = местное время приёма − I_ms` по свежей лог-строке донгла (`I (31662107) …`), время события = `bootWall + t_ms`, и пишет в `dongle.log` строку `[JOURNAL] <местное время> seq=… ev=… k=v…`; без якоря или при нереалистичном `t` — честно `[JOURNAL] t=<ms>ms …`. Якорь обновляется каждой свежей строкой `I (<ms>)` (включая `HEAP_FREE_NOW` ~раз в 10 с и после ребута донгла). Событие, время которого уходит в будущее > now + 10 мин, сбрасывает устаревший якорь.
+- **Агент:** батч копится до `end=1`, события пишутся в `dongle.log` строками `[JOURNAL] …`; ACK уходит **только после успешной записи всего батча** (строгий логгер: ошибка записи/битый кадр/переполнение батча — без ACK); журнал в окне handshake логируется, ACK откладывается до установления канала. В `agent.log` — одна строка на батч `JOURNAL rx count=N last_seq=…`. Дубликаты не фильтруются — строки могут повториться.
 
 ## Состояние и переходы (донгл)
 
@@ -77,7 +92,7 @@ Legacy (для отладки/скриптов; агент не использу
 
 - Целевой MAC и параметры — в NVS (namespace **`alice_agent`**): `wol_mac` blob[6], `wol_enabled` u8, `hid_key` u8 (0 SPACE / 1 ESC / 2 RCLICK / 3 NONE), `hid_enabled` u8. При пустом MAC WOL пропускается (лог `WAKE_NO_MAC`), HID всё равно пробуется.
 - WOL: UDP сокет, `SO_BROADCAST`; magic packet 102 Б (6×0xFF + 16×MAC); порты 9 и 7; адреса `255.255.255.255` и subnet broadcast из `esp_netif_get_ip_info`; 3 отправки с интервалом ~200 мс. Ошибки логируются, Matter не блокируется.
-- При одновременном WOL+HID (оба включены) WOL может разбудить ПК, а HID-пробел затем попадёт на экран входа/в поле; для стабильного WOL рекомендуется `HID_ENABLED=0` или `HID_KEY=NONE`. WOL по Microsoft официально S3/S4; из S5/fast startup — зависит от BIOS/NIC.
+- **Повтор WOL при пробуждении из гибернации (0.7.7+):** пока идёт `pending`, донгл повторяет WOL каждые ~10 с, пока ПК не подтвердит включение (первый пакет — WOL + HID/пробел один раз + `EV|WAKE`; повторы — только WOL: `retry=1`, `try=N`, без HID и `EV|WAKE`; до 120 с — до 11 повторов; при `wol_enabled=0` повторов нет; остановка — `STATE|ON/OFF`, Off, `WAKE_TIMEOUT`, boot, поколение pending). Логи `WOL_RETRY attempt=N sent=… failed=… ip=… err=…`, `WOL_RETRY_SKIP reason=…`.- При одновременном WOL+HID (оба включены) WOL может разбудить ПК, а HID-пробел затем попадёт на экран входа/в поле; для стабильного WOL рекомендуется `HID_ENABLED=0` или `HID_KEY=NONE`. WOL по Microsoft официально S3/S4; из S5/fast startup — зависит от BIOS/NIC.
 - HID: только если `tud_mounted()` и `hid_enabled=1`; `SPACE`: HID_KEY_SPACE нажать, ~30–50 мс, отпустить; `ESC`: HID_KEY_ESCAPE; `RCLICK`: правая кнопка мыши; `NONE` — не отправлять. При `reason=cmd` HID отправляется только при `pc` до команды = 0 и `hid_enabled=1`.
 - **HID remote wakeup (S3/S4):** при suspended-шине одного `tud_hid_keyboard_report` недостаточно — TinyUSB сам remote wakeup не шлёт. В configuration descriptor включён `REMOTE_WAKEUP` (`TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP`), включены `CONFIG_TINYUSB_SUSPEND_CALLBACK`/`RESUME_CALLBACK`; при `tud_suspended()` вызывается `tinyusb_remote_wakeup()`, затем press → ~40 мс → release. S3/S4 — при разрешённом пробуждении HID в Windows; S5 обычно не будит (WOL — основной путь).
 - Отправка WOL/HID — в отдельной задаче/таймере (не в Matter-callback), с логом `WAKE …` и `EV|WAKE`.
@@ -147,7 +162,7 @@ Legacy (для отладки/скриптов; агент не использу
 Источники: `firmware/alice_idf/main/alice_net.c/.h`, `app_main.cpp`; `agent/src/AlicePC.Core/Connectivity/*`.
 
 - **Транспорт:** донгл — TCP-сервер на порту **3232** (один клиент; те же кадры `@A|` v2, что по USB CDC); UDP discovery на 3232; в TCP-сокет идут только `@A|`-строки. **USB — приоритет:** пока USB смонтирован, новый TCP-accept получает `@A|ERR|cmd=AUTH|reason=usb_priority` и закрывается; активный TCP-клиент закрывается (`NET_CLIENT_CLOSED reason=usb_priority`). Агент воспринимает `usb_priority` как «переключись на USB».
-- **Discovery (UDP 3232):** клиент шлёт `@A|DISC|v=1` (11 байт, **без `\n`**; ≤64 Б, broadcast+subnet); донгл отвечает `@A|DISC|v=1|name=SmartPCOn-C70C|ip=192.168.1.50|port=3232|fw=0.7.6|proto=2|net_ver=1|usb=0|auth=1` (при USB — `usb=1`; имя/версия/IP — пример). Принимается только `v=1`; `v=2`/мусор игнорируются. Если discovery не нашёл — ручной IP/порт.
+- **Discovery (UDP 3232):** клиент шлёт `@A|DISC|v=1` (11 байт, **без `\n`**; ≤64 Б, broadcast+subnet); донгл отвечает `@A|DISC|v=1|name=SmartPCOn-C70C|ip=192.168.1.50|port=3232|fw=0.7.7|proto=2|net_ver=1|usb=0|auth=1` (при USB — `usb=1`; имя/версия/IP — пример). Принимается только `v=1`; `v=2`/мусор игнорируются. Если discovery не нашёл — ручной IP/порт.
 - **AUTH (nonce/HMAC-SHA256, только по TCP):**
   ```
   C→S: @A|AUTH|ver=1|nonce=<32hex>                          (client_nonce = 16 случайных байт)
@@ -159,7 +174,7 @@ Legacy (для отладки/скриптов; агент не использу
   ```
   Токен — 32 случайных байта (64 hex), хранится в NVS `alice_agent/wifi_token`. После `AUTH|ok` донгл **не шлёт HELLO проактивно** — агент сам отправляет `@A|HELLO|agent=…`. Повторный `AUTH` после ok → `ERR|cmd=AUTH|reason=bad_arg`. Ошибки: `ERR|cmd=AUTH|reason=<no_token|busy|usb_priority|bad_auth|bad_arg|rate_limited|timeout>` + закрытие соединения; rate-limit 5 попыток/60 с, успешный AUTH сбрасывает счётчик; в логах токен/proof не печатаются.
 - **Провижининг токена (только по USB):** `C→S (USB): @A|PROVISION|TOKEN=<64hex>` → `S→C: @A|PROVISION|ok|net=1|net_ver=1|token=1`; `C→S (USB): @A|PROVISION|CLEAR=1` → `…|ok|net=1|net_ver=1|token=0`. По TCP → `ERR|cmd=PROVISION|reason=usb_only`, токен не меняется. Ошибки: `usb_only`, `bad_token` (не 64 hex), `not_ready`. Токен не логируется. `BOOT` 5 с / `RESET` стирают `wifi_token` (и `alice_agent` при FULL); после `RESET|PAIRING` `PROVISION` идемпотентен → `NET_TOKEN unchanged len=64`; после `RESET|FULL` — `NET_TOKEN_SET len=64`.
-- **`HELLO`:** `@A|HELLO|fw=0.7.6|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1`. `net=1|net_ver=1` — только при успешном старте сети **и** привязанных сокетах; на старте возможен транзитный `net=0|net_ver=0` (до ~2 с) — агент перезапрашивает `HELLO`/`GET`; устойчивый `net=0` значит «сеть не поднялась, работай по USB».
+- **`HELLO`:** `@A|HELLO|fw=0.7.7|proto=2|lamps=4,5,6|wol=1|mac=02A1B2C3D4E5|hid=SPACE|wol_enabled=1|hid_enabled=1|ota=1|net=1|net_ver=1|journal=1`. `net=1|net_ver=1` — только при успешном старте сети **и** привязанных сокетах; на старте возможен транзитный `net=0|net_ver=0` (до ~2 с) — агент перезапрашивает `HELLO`/`GET`; устойчивый `net=0` значит «сеть не поднялась, работай по USB».
 - **Команды по TCP после AUTH:** `HELLO/GET/STATE/CONFIG/TEST/SELECT/PAIR/RESET|PAIRING/OTA` — тот же протокол v2; `MAIN_OFF`/выбор/лампы/действия работают; `PROVISION` → `usb_only`; `RESET|FULL` → `usb_only`; `DISC` по TCP игнорируется.
 - **Wi‑Fi-only (USB не смонтирован):** `HELLO … hid_enabled=1` (настройка), но HID физически недоступен: `TEST|HID` → `@A|EV|WAKE|wol=0|hid=0|hid_mounted=0|reason=test`; `TEST|WOL` → WOL-пакет; `EV|WAKE` — `hid=0|hid_mounted=0`. WOL — основной путь пробуждения; агент не пытается HID и не ждёт `hid=1`.
 - **Безопасность:** управление по LAN только после AUTH; токен — 32 случайных байта; не слать токен/proof куда попало — только на найденный discovery/указанный пользователем IP; discovery открыт (имя/IP/версия/`usb`/`auth`), но не даёт управления; трафик не шифруется (HMAC защищает аутентификацию, не конфиденциальность). Модель доверия — доверенная домашняя LAN; при AP isolation discovery не работает → ручной IP.
@@ -217,5 +232,6 @@ Legacy (для отладки/скриптов; агент не использу
 - После перехода на TinyUSB номер COM-порта может измениться; искать по `VID_303A&PID_82A0` (рабочий донгл) и `VID_303A&PID_1001` (ROM-загрузчик).
 - Проверка WOL без сна ПК: `@A|TEST|WOL` + UDP-приёмник на портах 9/7; HID — `@A|TEST|HID` и `powercfg -devicequery wake_armed`.
 - Логи агента: `C:\ProgramData\SmartPC\logs\agent.log`, `dongle.log`; `%LOCALAPPDATA%\SmartPC\logs\tray.log` (fallback; при повышенном трее — `C:\ProgramData\SmartPC\logs\tray.log`). Технические детали сопряжения — строки `PAIR detail: …` в `tray.log`.
+- **Журнал событий донгла (0.7.14 + прошивка 0.7.7):** в `dongle.log` — строки `[JOURNAL] <местное время> seq=… ev=… k=v…`; в `agent.log` — `JOURNAL rx count=N last_seq=…`. Прошивка 0.7.6 журнал не шлёт — строки появятся только после OTA до 0.7.7. Кольцо — 64 события в RAM, после перезагрузки донгла пусто; при потерянном ACK строки могут повториться; без якоря `I (<ms>)` — [JOURNAL] t=<ms>ms ….
 - **Совместимость версий:** тег Wi‑Fi AUTH `HomeLab-AUTH-v1` и имена файлов `smartpc-*` — с 0.5.0; агенты 0.4.x по Wi‑Fi с прошивкой 0.5.0+ не соединяются. Первый переход на 0.7.x с 0.5.0–0.6.0 — только по USB. Прошивки 0.5.0–0.6.0 по Wi‑Fi отвечают на OTA `ERR|cmd=OTA|reason=usb_only`.
 - **Публичные тестовые параметры (DIY, не для продакшена):** Vendor ID `0xFFF1`, Product ID `0x8001`, discriminator `1443`, passcode `59371482`, QR `MT:-24J0S0.038Y617P910`, код `12863436235`, AUTH-тег `HomeLab-AUTH-v1`; USB VID/PID `303A:82A0` (донгл) и `303A:1001` (ROM). Виртуальные MAC/IP в примерах этой документации (`02A1B2C3D4E5`, `192.168.1.50`) — вымышленные.

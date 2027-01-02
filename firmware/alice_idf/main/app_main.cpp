@@ -9,6 +9,7 @@
 // в корневом CMakeLists.txt (PROJECT_VER_NUMBER / PROJECT_VER).
 
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -173,6 +174,8 @@ static constexpr uint8_t kAgentProtoVersion = 2;
 static constexpr uint32_t kAgentPendingTimeoutMs = 120 * 1000;  // 120 с — ожидание пробуждения
 static constexpr uint32_t kAgentHeartbeatTimeoutMs = 20 * 1000; // 20 с — таймаут heartbeat (агент шлёт раз в 5 с)
 static constexpr uint32_t kAgentTickMs = 1000;                  // проверка heartbeat раз в 1 с
+// 0.7.7: в pending повторяем только WOL каждые ~10 с; HID и EV|WAKE — один раз.
+static constexpr uint32_t kAgentWolRetryIntervalMs = 10 * 1000;
 // Максимальная длина строки протокола (192 байта) enforced в usb_link
 // (USB_LINK_MAX_LINE); длинные строки игнорируются до конца строки.
 static constexpr char kAgentNvsNamespace[] = "alice_agent";
@@ -196,6 +199,8 @@ struct WakeRequest {
     bool wol;
     bool hid;
     bool test;
+    uint8_t wolAttempt;   // 0x7.7: 0 — первый WOL/HID/TEST; >0 — повтор WOL в pending
+    uint32_t wakeGen;     // 0x7.7: поколение pending; старый queued-повтор отбрасывается
 };
 
 static AgentConfig gAgentCfg = {false, {0, 0, 0, 0, 0, 0}, true, kAgentHidSpace, true};
@@ -205,6 +210,10 @@ static int64_t gLastAgentOnMs = 0;  // lastOn: время STATE|ON агента 
 // M1: deadline текущего pending (lastOn + 120 с). Устаревший callback таймера
 // (после нового On/pending) видит now < новый deadline и ничего не снимает.
 static int64_t gWakeDeadlineMs = 0;
+// 0.7.7: расписание повторов WOL в pending (под CHIP-стек-локом).
+static int64_t gWakeNextRetryMs = 0;
+static uint32_t gWakeAttempt = 0;
+static uint32_t gWakeGeneration = 0;   // растёт на On и при снятии pending
 static esp_timer_handle_t gWakeTimer = nullptr;
 static esp_timer_handle_t gTickTimer = nullptr;
 static QueueHandle_t gWakeQueue = nullptr;
@@ -721,17 +730,560 @@ static bool agentParseHidKey(const char *text, uint8_t &out)
 //  - ничего нет → USB-очередь (при !tud_mounted() дропает; агент пришлёт HELLO/GET).
 // Логи в TCP НЕ идут: в эту функцию попадают только @A|-кадры протокола.
 // gProtoMutex остаётся для проверок готовности в agentSendState/agentTickTimerCallback.
-static void agentProtocolWriteLine(const char *line)
+static bool agentProtocolWriteLineOk(const char *line)
 {
     // После @A|OTA|OK и до перезагрузки прочие @A|-строки не отправляем:
     // агент уже ждёт переподключения донгла (см. the agent).
     if (ota_update_rebooting()) {
-        return;
+        return false;
     }
     if (alice_net_active()) {
-        (void)alice_net_send_line(line);
+        return alice_net_send_line(line);
+    }
+    return usb_link_queue_line(line);
+}
+
+static void agentProtocolWriteLine(const char *line)
+{
+    (void)agentProtocolWriteLineOk(line);
+}
+
+// ---- 0.7.7: кольцевой журнал событий донгла -----------------------
+// Последние kJournalCapacity событий в статическом RAM-кольце (без heap и без
+// стенных часов: t — uptime в мс). Формат строки (агент 0.7.14):
+//   @A|JOURNAL|seq=<n>|t=<uptime_ms>|ev=<TYPE>|<k>=<v>|...
+// Конец батча: @A|JOURNAL|end=1|last_seq=<n>; агент отвечает
+// @A|JOURNAL|ACK|last_seq=<n> — записи с seq <= last_seq удаляются из кольца.
+// Журнал отдаётся только агенту, приславшему в HELLO journal=1 (эта же сессия
+// USB/TCP: capability привязана к эпохе монтирования USB / эпохе TCP-клиента);
+// старый агент 0.7.13 журнал не получает. События пишутся всегда, в т.ч. когда
+// агент спит; после выдачи и ACK кольцо освобождается, новые события не теряются.
+static constexpr uint32_t kJournalCapacity = 64;
+// 65 Б текста: худший случай (IPv4 255.255.255.255 + err=send_failed + test=1)
+// ровно 65; структура JournalEntry при этом всё равно 80 Б (выравнивание 8).
+static constexpr uint32_t kJournalTextMax = 65;
+static constexpr uint32_t kJournalAckTimeoutMs = 10 * 1000;
+static constexpr uint32_t kJournalLinePaceMs = 20;
+
+enum JournalEvent : uint8_t {
+    kJEvAliceCmd = 0,
+    kJEvWakeStart,
+    kJEvWol,
+    kJEvHid,
+    kJEvWake,
+    kJEvWakeTimeout,
+    kJEvAgentState,
+    kJEvMainOff,
+    kJEvMainOffCancelled,
+    kJEvWifiUp,
+    kJEvWifiDown,
+    kJEvUsbMounted,
+    kJEvUsbUnmounted,
+    kJEvHeartbeatTimeout,
+    kJEvCount
+};
+
+static const char *const kJournalEventNames[kJEvCount] = {
+    "ALICE_CMD",   "WAKE_START",   "WOL",          "HID",          "WAKE",
+    "WAKE_TIMEOUT", "AGENT_STATE", "MAIN_OFF",     "MAIN_OFF_CANCELLED",
+    "WIFI_UP",     "WIFI_DOWN",    "USB_MOUNTED",  "USB_UNMOUNTED", "HEARTBEAT_TIMEOUT",
+};
+
+struct JournalEntry {
+    uint64_t t_ms;
+    uint32_t seq;
+    uint8_t ev;
+    uint8_t len;
+    char text[kJournalTextMax];
+};
+
+enum JournalTxState : uint8_t { kJournalIdle = 0, kJournalSending = 1, kJournalWaitAck = 2 };
+
+static JournalEntry gJournalRing[kJournalCapacity];
+static portMUX_TYPE gJournalMux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t gJournalStart = 0;        // индекс самой старой записи
+static uint32_t gJournalCount = 0;        // сколько записей в кольце (0..capacity)
+static uint32_t gJournalNextSeq = 1;      // seq следующей записи
+static uint32_t gJournalDropped = 0;      // сколько вытеснено переполнением (диагностика)
+static uint8_t gJournalState = kJournalIdle;
+static uint32_t gJournalBatchLastSeq = 0; // last_seq отправленного батча (ждём ACK)
+static uint64_t gJournalBatchSentMs = 0;  // uptime_ms постановки end в очередь (таймаут ACK)
+static bool gJournalBatchTcp = false;     // транспорт батча (для обнаружения реконнекта)
+static uint32_t gJournalBatchConn = 0;    // эпоха TCP-клиента / USB-монтирования батча
+static TaskHandle_t gJournalTask = nullptr;
+static bool gJournalCapUsb = false;       // агент этого USB-подключения прислал journal=1
+static uint32_t gJournalCapUsbEpoch = 0;
+static bool gJournalCapTcp = false;       // агент этой TCP-сессии прислал journal=1
+static uint32_t gJournalCapTcpEpoch = 0;
+static bool gJournalUsbMounted = false;   // для событий USB_MOUNTED/UNMOUNTED (поллинг)
+static bool gJournalWifiUp = false;       // для событий WIFI_UP/DOWN (поллинг IP)
+static uint32_t gJournalWifiIp = 0;
+
+static bool journalNowMs(uint64_t *out)
+{
+    if (out == nullptr) {
+        return false;
+    }
+    *out = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    return true;
+}
+
+// Добавить событие в кольцо. Текст (k=v|...) форматируется до критической секции;
+// при переполнении затирается самая старая запись. Вызывается из любых задач,
+// включая CHIP-задачу под стек-локом (порт-мьютекс — лист, CHIP-лок не берём).
+static void journalAdd(JournalEvent ev, const char *fmt, ...)
+{
+    char text[kJournalTextMax + 1];
+    va_list args;
+    va_start(args, fmt);
+    const int n = vsnprintf(text, sizeof(text), fmt, args);
+    va_end(args);
+    if (n < 0) {
+        text[0] = '\0';
+    }
+    const uint64_t t = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    portENTER_CRITICAL(&gJournalMux);
+    if (gJournalCount >= kJournalCapacity) {
+        gJournalStart = (gJournalStart + 1) % kJournalCapacity;
+        gJournalCount = kJournalCapacity - 1;
+        gJournalDropped++;
+    }
+    JournalEntry &e = gJournalRing[(gJournalStart + gJournalCount) % kJournalCapacity];
+    e.t_ms = t;
+    e.seq = gJournalNextSeq++;
+    e.ev = static_cast<uint8_t>(ev);
+    e.len = static_cast<uint8_t>(strnlen(text, kJournalTextMax));
+    if (e.len > 0) {
+        memcpy(e.text, text, e.len);
+    }
+    gJournalCount++;
+    portEXIT_CRITICAL(&gJournalMux);
+}
+
+// Есть ли активный агент с journal=1 на текущем транспорте (USB приоритетен).
+static bool journalCapActive()
+{
+    const bool usbMounted = usb_link_mounted();
+    const bool netActive = alice_net_active();
+    const uint32_t usbEpoch = usb_link_mount_epoch();
+    const uint32_t tcpEpoch = alice_net_client_epoch();
+    bool ok = false;
+    portENTER_CRITICAL(&gJournalMux);
+    if (netActive) {
+        ok = gJournalCapTcp && gJournalCapTcpEpoch == tcpEpoch;
+    } else if (usbMounted) {
+        ok = gJournalCapUsb && gJournalCapUsbEpoch == usbEpoch;
+    }
+    portEXIT_CRITICAL(&gJournalMux);
+    return ok;
+}
+
+// Текущее соединение (транспорт + эпоха) — для привязки батча и обнаружения
+// реконнекта: новый HELLO на другом подключении не ждёт ACK-таймаут старого.
+static bool journalActiveConn(bool *tcp, uint32_t *connId)
+{
+    if (alice_net_active()) {
+        if (tcp != nullptr) {
+            *tcp = true;
+        }
+        if (connId != nullptr) {
+            *connId = alice_net_client_epoch();
+        }
+        return true;
+    }
+    if (usb_link_mounted()) {
+        if (tcp != nullptr) {
+            *tcp = false;
+        }
+        if (connId != nullptr) {
+            *connId = usb_link_mount_epoch();
+        }
+        return true;
+    }
+    return false;
+}
+
+// 0.7.7 fix m1: выдача привязана к соединению батча на всё время SENDING/end.
+// true только если capability активна на ТЕКУЩЕМ соединении и оно совпадает с
+// соединением батча (tcp + epoch/connId); reason — причина отказа для лога.
+static bool journalBatchAllowed(bool batchTcp, uint32_t batchConn, const char **reason)
+{
+    if (!journalCapActive()) {
+        if (reason != nullptr) {
+            *reason = "capability_lost";
+        }
+        return false;
+    }
+    bool curTcp = false;
+    uint32_t curId = 0;
+    if (!journalActiveConn(&curTcp, &curId)) {
+        if (reason != nullptr) {
+            *reason = "no_transport";
+        }
+        return false;
+    }
+    if (curTcp != batchTcp || curId != batchConn) {
+        if (reason != nullptr) {
+            *reason = "conn_changed";
+        }
+        return false;
+    }
+    return true;
+}
+
+static void journalSetCapability(bool usb, bool hasJournal)
+{
+    const uint32_t usbEpoch = usb_link_mount_epoch();
+    const uint32_t tcpEpoch = alice_net_client_epoch();
+    portENTER_CRITICAL(&gJournalMux);
+    if (usb) {
+        gJournalCapUsb = hasJournal;
+        gJournalCapUsbEpoch = usbEpoch;
     } else {
-        (void)usb_link_queue_line(line);
+        gJournalCapTcp = hasJournal;
+        gJournalCapTcpEpoch = tcpEpoch;
+    }
+    portEXIT_CRITICAL(&gJournalMux);
+}
+
+static void journalRequestDelivery()
+{
+    if (gJournalTask != nullptr) {
+        (void)xTaskNotifyGive(gJournalTask);
+    }
+}
+
+// HELLO от агента: capability журнала — только для этого подключения/сессии.
+// HELLO без journal=1 (старый агент 0.7.13) снимает capability.
+static void journalHandleHello(bool usb, bool hasJournal)
+{
+    journalSetCapability(usb, hasJournal);
+    ESP_LOGI(TAG, "JOURNAL_CAP src=%s journal=%d", usb ? "usb" : "tcp", hasJournal ? 1 : 0);
+    if (hasJournal) {
+        journalRequestDelivery();
+    }
+}
+
+// ACK|last_seq=<n>: очистить seq <= last_seq, но только пока ждём ACK батча.
+// m1: ACK принимается только с того же соединения (tcp/epoch), что и батч, и
+// только при last_seq <= batchLast; иначе — rejected без очистки (новые записи
+// seq > batchLast и неподтверждённый батч не трогаются). Новые записи остаются;
+// после полного ACK (last_seq == batchLast), если они есть, отдаём следующий батч.
+static void journalHandleAck(uint32_t lastSeq)
+{
+    uint8_t state = 0;
+    uint32_t batchLast = 0;
+    uint32_t cleared = 0;
+    uint32_t remaining = 0;
+    bool done = false;
+    bool rejected = false;
+    const char *rejectReason = "";
+    bool curTcp = false;
+    uint32_t curId = 0;
+    const bool connKnown = journalActiveConn(&curTcp, &curId);
+    portENTER_CRITICAL(&gJournalMux);
+    state = gJournalState;
+    batchLast = gJournalBatchLastSeq;
+    if (state == kJournalWaitAck) {
+        if (!connKnown) {
+            rejected = true;
+            rejectReason = "no_transport";
+        } else if (gJournalBatchTcp != curTcp || gJournalBatchConn != curId) {
+            rejected = true;
+            rejectReason = "conn_changed";
+        } else if (lastSeq > batchLast) {
+            // ACK не может снять больше, чем было в отправленном батче (m1):
+            // иначе он очистил бы новые события, которых агент не получал.
+            rejected = true;
+            rejectReason = "bad_last_seq";
+        } else {
+            while (gJournalCount > 0 && gJournalRing[gJournalStart].seq <= lastSeq) {
+                gJournalStart = (gJournalStart + 1) % kJournalCapacity;
+                gJournalCount--;
+                cleared++;
+            }
+            remaining = gJournalCount;
+            if (lastSeq == batchLast) {
+                gJournalState = kJournalIdle;
+                gJournalBatchLastSeq = 0;
+                done = true;
+            }
+        }
+    }
+    portEXIT_CRITICAL(&gJournalMux);
+    if (rejected) {
+        ESP_LOGW(TAG, "JOURNAL_ACK rejected reason=%s last_seq=%lu batch_last_seq=%lu", rejectReason,
+                 static_cast<unsigned long>(lastSeq), static_cast<unsigned long>(batchLast));
+        return;
+    }
+    if (state != kJournalWaitAck) {
+        ESP_LOGI(TAG, "JOURNAL_ACK ignored last_seq=%lu state=%u",
+                 static_cast<unsigned long>(lastSeq), static_cast<unsigned>(state));
+        return;
+    }
+    if (!done) {
+        // Частичный ACK (last_seq < batchLast): подтверждённое снимаем, батч ждём дальше.
+        ESP_LOGI(TAG, "JOURNAL_ACK partial last_seq=%lu batch_last_seq=%lu cleared=%lu remaining=%lu",
+                 static_cast<unsigned long>(lastSeq), static_cast<unsigned long>(batchLast),
+                 static_cast<unsigned long>(cleared), static_cast<unsigned long>(remaining));
+        return;
+    }
+    ESP_LOGI(TAG, "JOURNAL_ACK last_seq=%lu batch_last_seq=%lu cleared=%lu remaining=%lu",
+             static_cast<unsigned long>(lastSeq), static_cast<unsigned long>(batchLast),
+             static_cast<unsigned long>(cleared), static_cast<unsigned long>(remaining));
+    if (remaining > 0) {
+        journalRequestDelivery();
+    }
+}
+
+// Выдать неподтверждённые записи: одна строка за ~20 мс (не блокируем Matter),
+// затем end=1|last_seq. Во время выдачи state=SENDING (ACK игнорируется), после
+// постановки end — WAIT_ACK; ACK снимает записи и state. Если ACK не пришёл за
+// kJournalAckTimeoutMs, записи остаются, повтор — по следующему HELLO/GET.
+static void journalDeliver()
+{
+    if (!journalCapActive()) {
+        return;
+    }
+    uint32_t firstSeq = 0;
+    uint32_t lastSeq = 0;
+    uint32_t batchCount = 0;
+    bool timedOut = false;
+    bool timedOutReconnect = false;
+    uint32_t timedOutSeq = 0;
+    uint64_t now = 0;
+    bool connTcp = false;
+    uint32_t connId = 0;
+    journalActiveConn(&connTcp, &connId);
+    journalNowMs(&now);
+    portENTER_CRITICAL(&gJournalMux);
+    if (gJournalState == kJournalWaitAck) {
+        const bool sameConn = (gJournalBatchTcp == connTcp && gJournalBatchConn == connId);
+        if (sameConn && now - gJournalBatchSentMs < kJournalAckTimeoutMs) {
+            portEXIT_CRITICAL(&gJournalMux);
+            return;
+        }
+        timedOut = true;
+        timedOutReconnect = !sameConn;
+        timedOutSeq = gJournalBatchLastSeq;
+        gJournalState = kJournalIdle;
+        gJournalBatchLastSeq = 0;
+    }
+    if (gJournalState != kJournalIdle) {
+        portEXIT_CRITICAL(&gJournalMux);
+        return;
+    }
+    if (gJournalCount == 0) {
+        portEXIT_CRITICAL(&gJournalMux);
+        if (timedOut) {
+            ESP_LOGW(TAG, "JOURNAL_ACK_TIMEOUT last_seq=%lu empty=1",
+                     static_cast<unsigned long>(timedOutSeq));
+        }
+        return;
+    }
+    firstSeq = gJournalRing[gJournalStart].seq;
+    lastSeq = gJournalRing[(gJournalStart + gJournalCount - 1) % kJournalCapacity].seq;
+    batchCount = gJournalCount;
+    gJournalState = kJournalSending;
+    gJournalBatchLastSeq = lastSeq;
+    gJournalBatchTcp = connTcp;
+    gJournalBatchConn = connId;
+    portEXIT_CRITICAL(&gJournalMux);
+    if (timedOut) {
+        ESP_LOGW(TAG, "JOURNAL_ACK_TIMEOUT last_seq=%lu retry=1 reconnect=%d",
+                 static_cast<unsigned long>(timedOutSeq), timedOutReconnect ? 1 : 0);
+    }
+    ESP_LOGI(TAG, "JOURNAL_TX_START count=%lu first_seq=%lu last_seq=%lu",
+             static_cast<unsigned long>(batchCount), static_cast<unsigned long>(firstSeq),
+             static_cast<unsigned long>(lastSeq));
+    uint32_t sent = 0;
+    bool aborted = false;
+    const char *abortReason = "send_failed";
+    for (uint32_t s = firstSeq;; ++s) {
+        JournalEntry entry;
+        bool found = false;
+        portENTER_CRITICAL(&gJournalMux);
+        for (uint32_t i = 0; i < gJournalCount; ++i) {
+            const JournalEntry &cand = gJournalRing[(gJournalStart + i) % kJournalCapacity];
+            if (cand.seq == s) {
+                entry = cand;
+                found = true;
+                break;
+            }
+            if (cand.seq > s) {
+                break;
+            }
+        }
+        portEXIT_CRITICAL(&gJournalMux);
+        if (found) {
+            char line[192];
+            const char *evName = (entry.ev < static_cast<uint8_t>(kJEvCount))
+                                     ? kJournalEventNames[entry.ev]
+                                     : "UNKNOWN";
+            if (entry.len > 0) {
+                snprintf(line, sizeof(line), "@A|JOURNAL|seq=%lu|t=%llu|ev=%s|%.*s",
+                         static_cast<unsigned long>(entry.seq),
+                         static_cast<unsigned long long>(entry.t_ms), evName,
+                         static_cast<int>(entry.len), entry.text);
+            } else {
+                snprintf(line, sizeof(line), "@A|JOURNAL|seq=%lu|t=%llu|ev=%s",
+                         static_cast<unsigned long>(entry.seq),
+                         static_cast<unsigned long long>(entry.t_ms), evName);
+            }
+            bool sentOk = false;
+            abortReason = "send_failed";
+            for (int attempt = 0; attempt < 10 && !sentOk; ++attempt) {
+                // m1: перед КАЖДОЙ строкой — то же соединение (tcp+epoch) и capability;
+                // смена транспорта/реконнект → abort, записи остаются, end не шлём.
+                if (!journalBatchAllowed(connTcp, connId, &abortReason)) {
+                    break;
+                }
+                sentOk = agentProtocolWriteLineOk(line);
+                if (!sentOk) {
+                    vTaskDelay(pdMS_TO_TICKS(20));
+                }
+            }
+            if (!sentOk) {
+                aborted = true;
+                break;
+            }
+            sent++;
+            vTaskDelay(pdMS_TO_TICKS(kJournalLinePaceMs));
+        }
+        if (s == lastSeq) {
+            break;
+        }
+    }
+    if (aborted) {
+        portENTER_CRITICAL(&gJournalMux);
+        if (gJournalState == kJournalSending) {
+            gJournalState = kJournalIdle;
+            gJournalBatchLastSeq = 0;
+        }
+        portEXIT_CRITICAL(&gJournalMux);
+        ESP_LOGW(TAG, "JOURNAL_TX_ABORT sent=%lu last_seq=%lu reason=%s stage=line",
+                 static_cast<unsigned long>(sent), static_cast<unsigned long>(lastSeq), abortReason);
+        return;
+    }
+    // m1: перед end ещё раз проверяем привязку к соединению/батчу. Если оно
+    // сменилось — end НЕ отправляем, state остаётся Idle, полный неподтверждённый
+    // батч переотдастся по следующему HELLO/GET уже на новом соединении.
+    if (!journalBatchAllowed(connTcp, connId, &abortReason)) {
+        portENTER_CRITICAL(&gJournalMux);
+        if (gJournalState == kJournalSending) {
+            gJournalState = kJournalIdle;
+            gJournalBatchLastSeq = 0;
+        }
+        portEXIT_CRITICAL(&gJournalMux);
+        ESP_LOGW(TAG, "JOURNAL_TX_ABORT sent=%lu last_seq=%lu reason=%s stage=end",
+                 static_cast<unsigned long>(sent), static_cast<unsigned long>(lastSeq), abortReason);
+        return;
+    }
+    // WAIT_ACK ставим ДО постановки end в очередь: агент может ответить ACK
+    // раньше, чем наша задача продолжит работу (USB-задача приоритетнее).
+    journalNowMs(&now);
+    portENTER_CRITICAL(&gJournalMux);
+    gJournalState = kJournalWaitAck;
+    gJournalBatchSentMs = now;
+    portEXIT_CRITICAL(&gJournalMux);
+    char endLine[64];
+    snprintf(endLine, sizeof(endLine), "@A|JOURNAL|end=1|last_seq=%lu",
+             static_cast<unsigned long>(lastSeq));
+    bool endOk = false;
+    abortReason = "send_failed";
+    for (int attempt = 0; attempt < 10 && !endOk; ++attempt) {
+        if (!journalBatchAllowed(connTcp, connId, &abortReason)) {
+            break;
+        }
+        endOk = agentProtocolWriteLineOk(endLine);
+        if (!endOk) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    if (!endOk) {
+        portENTER_CRITICAL(&gJournalMux);
+        if (gJournalState == kJournalWaitAck) {
+            gJournalState = kJournalIdle;
+            gJournalBatchLastSeq = 0;
+        }
+        portEXIT_CRITICAL(&gJournalMux);
+        ESP_LOGW(TAG, "JOURNAL_TX_ABORT sent=%lu last_seq=%lu reason=%s stage=end",
+                 static_cast<unsigned long>(sent), static_cast<unsigned long>(lastSeq), abortReason);
+        return;
+    }
+    ESP_LOGI(TAG, "JOURNAL_TX_END sent=%lu last_seq=%lu", static_cast<unsigned long>(sent),
+             static_cast<unsigned long>(lastSeq));
+}
+
+// Задача журнала: спит на уведомлении, выдача — с темпом; WOL/HID её не ждут.
+static void agentJournalTask(void *arg)
+{
+    (void)arg;
+    while (true) {
+        (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        journalDeliver();
+    }
+}
+
+// Wi-Fi: поллинг IP в тике; WIFI_UP при появлении/смене адреса, WIFI_DOWN при
+// пропадании (виден в журнале и в dongle.log агента после сна/переподключения).
+static void journalPollWifi()
+{
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ipInfo;
+    memset(&ipInfo, 0, sizeof(ipInfo));
+    const bool up = netif != nullptr && esp_netif_get_ip_info(netif, &ipInfo) == ESP_OK &&
+                    ipInfo.ip.addr != 0;
+    const uint32_t ip = up ? ipInfo.ip.addr : 0;
+    bool wasUp = false;
+    uint32_t prevIp = 0;
+    portENTER_CRITICAL(&gJournalMux);
+    wasUp = gJournalWifiUp;
+    prevIp = gJournalWifiIp;
+    gJournalWifiUp = up;
+    gJournalWifiIp = ip;
+    portEXIT_CRITICAL(&gJournalMux);
+    if (up) {
+        char ipstr[16];
+        snprintf(ipstr, sizeof(ipstr), "%u.%u.%u.%u", static_cast<unsigned>(ip & 0xFF),
+                 static_cast<unsigned>((ip >> 8) & 0xFF), static_cast<unsigned>((ip >> 16) & 0xFF),
+                 static_cast<unsigned>((ip >> 24) & 0xFF));
+        if (!wasUp) {
+            journalAdd(kJEvWifiUp, "ip=%s", ipstr);
+        } else if (prevIp != ip) {
+            journalAdd(kJEvWifiUp, "ip=%s|changed=1", ipstr);
+        }
+    } else if (wasUp) {
+        if (prevIp != 0) {
+            char ipstr[16];
+            snprintf(ipstr, sizeof(ipstr), "%u.%u.%u.%u", static_cast<unsigned>(prevIp & 0xFF),
+                     static_cast<unsigned>((prevIp >> 8) & 0xFF),
+                     static_cast<unsigned>((prevIp >> 16) & 0xFF),
+                     static_cast<unsigned>((prevIp >> 24) & 0xFF));
+            journalAdd(kJEvWifiDown, "ip=%s", ipstr);
+        } else {
+            journalAdd(kJEvWifiDown, "");
+        }
+    }
+}
+
+// USB: события монтирования/размонтирования (поллинг в тике, 1 с). Снятие
+// монтирования сразу снимает capability журнала этого USB-подключения.
+static void journalPollUsb()
+{
+    const bool mounted = usb_link_mounted();
+    bool was = false;
+    portENTER_CRITICAL(&gJournalMux);
+    was = gJournalUsbMounted;
+    gJournalUsbMounted = mounted;
+    if (!mounted) {
+        gJournalCapUsb = false;
+    }
+    portEXIT_CRITICAL(&gJournalMux);
+    if (mounted && !was) {
+        journalAdd(kJEvUsbMounted, "");
+    } else if (!mounted && was) {
+        journalAdd(kJEvUsbUnmounted, "");
     }
 }
 
@@ -774,7 +1326,7 @@ static void agentSendHello()
     // TCP/UDP реально созданы/привязаны (alice_net_ready()); иначе net=0|net_ver=0.
     const bool net_ok = gNetReady && alice_net_ready();
     snprintf(buf, sizeof(buf),
-             "@A|HELLO|fw=%s|proto=%u|lamps=%s|wol=1|mac=%s|hid=%s|wol_enabled=%d|hid_enabled=%d|ota=%d|net=%d|net_ver=%u",
+             "@A|HELLO|fw=%s|proto=%u|lamps=%s|wol=1|mac=%s|hid=%s|wol_enabled=%d|hid_enabled=%d|ota=%d|net=%d|net_ver=%u|journal=1",
              esp_app_get_description()->version, static_cast<unsigned>(kAgentProtoVersion), lampsBuf, mac,
              agentHidKeyName(cfg.hidKey), cfg.wolEnabled ? 1 : 0, cfg.hidEnabled ? 1 : 0,
              ota_update_available() ? 1 : 0, net_ok ? 1 : 0, net_ok ? 1u : 0u);
@@ -930,16 +1482,22 @@ static void agentHandleAgentState(bool on, const char *source)
         gLastAgentOnMs = now;
         const bool wasPending = gPcPending;
         gPcPending = false;
+        gWakeGeneration++;
         gWakeDeadlineMs = 0;
+        gWakeNextRetryMs = 0;
+        gWakeAttempt = 0;
         if (gWakeTimer != nullptr) {
             (void)esp_timer_stop(gWakeTimer);
         }
         if (!gPcOn) {
             ESP_LOGI(TAG, "AGENT_STATE ON source=%s", source);
+            journalAdd(kJEvAgentState, "on=1|source=%s%s", source,
+                       wasPending ? "|pending_cleared=1" : "");
             (void)agentSetPcState(true);
         } else if (wasPending) {
             // Подтверждение оптимистичного включения: pending снят, pc уже 1.
             ESP_LOGI(TAG, "AGENT_STATE ON source=%s pending_cleared=1", source);
+            journalAdd(kJEvAgentState, "on=1|source=%s|pending_cleared=1", source);
             agentSendState();
         }
         // Иначе heartbeat: pc/pending не меняются, STATE не обязателен.
@@ -947,21 +1505,28 @@ static void agentHandleAgentState(bool on, const char *source)
         gLastAgentOnMs = 0;
         const bool wasPending = gPcPending;
         gPcPending = false;
+        gWakeGeneration++;
         gWakeDeadlineMs = 0;
+        gWakeNextRetryMs = 0;
+        gWakeAttempt = 0;
         if (gWakeTimer != nullptr) {
             (void)esp_timer_stop(gWakeTimer);
         }
         if (gPcOn) {
             ESP_LOGI(TAG, "AGENT_STATE OFF source=%s", source);
+            journalAdd(kJEvAgentState, "on=0|source=%s%s", source,
+                       wasPending ? "|pending_cleared=1" : "");
             (void)agentSetPcState(false);
         } else if (wasPending) {
             // pc уже 0, но pending снят — сообщить актуальный снимок.
+            journalAdd(kJEvAgentState, "on=0|source=%s|pending_cleared=1", source);
             agentSendState();
         }
     }
 }
 
 static void agentPostWake(bool wol, bool hid, bool test);
+static bool agentPostWakeEx(bool wol, bool hid, bool test, uint8_t wolAttempt, uint32_t wakeGen);
 
 // Команда On / Toggle-из-Off от контроллера (вызывается из user-callback ep1 до
 // штатного обработчика): optimistic ON делает штатный OnOff; здесь — pending,
@@ -976,6 +1541,7 @@ static void agentHandleControllerOn()
     const int64_t now = agentNowMs();
     gLastAgentOnMs = now;
     gPcPending = true;
+    gWakeGeneration++;
     gWakeDeadlineMs = now + static_cast<int64_t>(kAgentPendingTimeoutMs);
     if (gWakeTimer == nullptr) {
         // Без таймера pending не снять по времени: не оставляем его висеть
@@ -993,7 +1559,12 @@ static void agentHandleControllerOn()
             ESP_LOGE(TAG, "WAKE_TIMER_START_FAILED err=%d", static_cast<int>(err));
         }
     }
+    // 0.7.7: первый повтор только WOL — через kAgentWolRetryIntervalMs
+    // (планирует agentTickTimerCallback); HID и EV|WAKE остаются однократными.
+    gWakeAttempt = 0;
+    gWakeNextRetryMs = gPcPending ? (now + static_cast<int64_t>(kAgentWolRetryIntervalMs)) : 0;
     ESP_LOGI(TAG, "WAKE_START reason=cmd pending=%d", gPcPending ? 1 : 0);
+    journalAdd(kJEvWakeStart, "reason=cmd|pending=%d", gPcPending ? 1 : 0);
     agentPostWake(true, true, false);
 }
 
@@ -1010,11 +1581,15 @@ static void agentHandleControllerOff()
     }
     if (gPcPending) {
         gPcPending = false;
+        gWakeGeneration++;
         gWakeDeadlineMs = 0;
+        gWakeNextRetryMs = 0;
+        gWakeAttempt = 0;
         if (gWakeTimer != nullptr) {
             (void)esp_timer_stop(gWakeTimer);
         }
         ESP_LOGI(TAG, "MAIN_OFF_CANCELLED pending=1");
+        journalAdd(kJEvMainOffCancelled, "pending=1");
         return;
     }
     const uint16_t sel = agentSelectedLampEndpoint();
@@ -1023,6 +1598,7 @@ static void agentHandleControllerOff()
         action = kActionEndpoints[gSelectedAction].action;
     }
     ESP_LOGI(TAG, "MAIN_OFF sel=%u action=%s", static_cast<unsigned>(sel), action);
+    journalAdd(kJEvMainOff, "sel=%u|action=%s", static_cast<unsigned>(sel), action);
     agentSendMainOff(sel);
 }
 
@@ -1046,6 +1622,9 @@ static void agentWakeTimerCallback(void *arg)
         // Устаревший callback, когда pending уже снят и pc не «просрочен».
         return;
     }
+    gWakeGeneration++;
+    gWakeNextRetryMs = 0;
+    gWakeAttempt = 0;
     bool changed = false;
     if (gPcPending) {
         gPcPending = false;
@@ -1054,6 +1633,7 @@ static void agentWakeTimerCallback(void *arg)
     gWakeDeadlineMs = 0;
     if (gPcOn && lastOnAge >= static_cast<int64_t>(kAgentPendingTimeoutMs)) {
         ESP_LOGI(TAG, "WAKE_TIMEOUT age_ms=%lld", static_cast<long long>(lastOnAge));
+        journalAdd(kJEvWakeTimeout, "age_ms=%lld|pc=0", static_cast<long long>(lastOnAge));
         gLastAgentOnMs = 0;
         (void)agentSetPcState(false);
     } else if (changed) {
@@ -1173,6 +1753,10 @@ static void agentTickTimerCallback(void *arg)
     if (gProtoMutex == nullptr) {
         return;
     }
+    // 0.7.7: события Wi-Fi/USB в журнал (поллинг переходов, 1 с).
+    // Вызываем до CHIP-лока: esp_netif_get_ip_info/журнал не требуют CHIP-стек.
+    journalPollWifi();
+    journalPollUsb();
     esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
     agentFwReportTickLocked();
     // 0.7.5 (F2): причина последнего сброса — в первых тиках (CDC открывается не сразу).
@@ -1182,35 +1766,78 @@ static void agentTickTimerCallback(void *arg)
                  static_cast<int>(gBootResetReason), gBootResetReasonAfterStart,
                  static_cast<unsigned>(gBootDiagTicks));
     }
+    // 0.7.7: в pending повторяем ТОЛЬКО WOL каждые ~10 с (HID и
+    // EV|WAKE — один раз в начале). Уважаем wol_enabled; Off/STATE|ON/STATE|OFF/
+    // WAKE_TIMEOUT снимают pending и обнуляют расписание. Проверка — до early-return
+    // heartbeat (он при gPcPending не работает).
+    if (gPcPending && gWakeNextRetryMs != 0 && gWakeDeadlineMs != 0) {
+        const int64_t now = agentNowMs();
+        if (now >= gWakeNextRetryMs && now < gWakeDeadlineMs) {
+            if (gAgentCfg.wolEnabled) {
+                const uint32_t attempt = gWakeAttempt + 1;
+                if (agentPostWakeEx(true, false, false, static_cast<uint8_t>(attempt), gWakeGeneration)) {
+                    gWakeAttempt = attempt;
+                }
+            }
+            gWakeNextRetryMs = now + static_cast<int64_t>(kAgentWolRetryIntervalMs);
+        }
+    }
     if (!gPcOn || gPcPending || gLastAgentOnMs == 0) {
         return;
     }
     const int64_t age = agentNowMs() - gLastAgentOnMs;
     if (age > static_cast<int64_t>(kAgentHeartbeatTimeoutMs)) {
         ESP_LOGI(TAG, "HEARTBEAT_TIMEOUT age_ms=%lld", static_cast<long long>(age));
+        journalAdd(kJEvHeartbeatTimeout, "age_ms=%lld", static_cast<long long>(age));
         gLastAgentOnMs = 0;
         (void)agentSetPcState(false);
     }
 }
 
-static void agentPostWake(bool wol, bool hid, bool test)
+static bool agentPostWakeEx(bool wol, bool hid, bool test, uint8_t wolAttempt, uint32_t wakeGen)
 {
     if (gWakeQueue == nullptr) {
         ESP_LOGE(TAG, "WAKE_QUEUE_MISSING");
-        return;
+        return false;
     }
-    const WakeRequest req = {wol, hid, test};
+    const WakeRequest req = {wol, hid, test, wolAttempt, wakeGen};
     if (xQueueSend(gWakeQueue, &req, 0) != pdTRUE) {
         ESP_LOGE(TAG, "WAKE_QUEUE_FULL");
+        return false;
     }
+    return true;
+}
+
+static void agentPostWake(bool wol, bool hid, bool test)
+{
+    (void)agentPostWakeEx(wol, hid, test, 0, 0);
 }
 
 // Wake-on-LAN: magic packet 102 Б (6x0xFF + 16xMAC), UDP порты 9 и 7, адреса
 // 255.255.255.255 и subnet broadcast, 3 раунда с паузой 200 мс.
-static bool agentSendWol(const AgentConfig &cfg)
+// 0.7.7: результат (sent/failed/ip/error) возвращается вызывающему для
+// журнала; WOL_DONE логируется как раньше (повторы логирует agentWakeTask).
+struct WolResult {
+    int sent;
+    int failed;
+    char ip[16];
+    const char *error;
+};
+
+static bool agentSendWol(const AgentConfig &cfg, WolResult *result)
 {
+    WolResult res;
+    memset(&res, 0, sizeof(res));
+    snprintf(res.ip, sizeof(res.ip), "0.0.0.0");
+    res.error = "";
+    if (result != nullptr) {
+        *result = res;
+    }
     if (!cfg.hasMac) {
         ESP_LOGW(TAG, "WAKE_NO_MAC");
+        if (result != nullptr) {
+            result->error = "no_mac";
+        }
         return false;
     }
     esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
@@ -1218,7 +1845,18 @@ static bool agentSendWol(const AgentConfig &cfg)
     memset(&ipInfo, 0, sizeof(ipInfo));
     if (netif == nullptr || esp_netif_get_ip_info(netif, &ipInfo) != ESP_OK || ipInfo.ip.addr == 0) {
         ESP_LOGW(TAG, "WAKE_NO_IP");
+        if (result != nullptr) {
+            result->error = "no_ip";
+        }
         return false;
+    }
+    char ipstr[16];
+    snprintf(ipstr, sizeof(ipstr), "%u.%u.%u.%u", static_cast<unsigned>(ipInfo.ip.addr & 0xFF),
+             static_cast<unsigned>((ipInfo.ip.addr >> 8) & 0xFF),
+             static_cast<unsigned>((ipInfo.ip.addr >> 16) & 0xFF),
+             static_cast<unsigned>((ipInfo.ip.addr >> 24) & 0xFF));
+    if (result != nullptr) {
+        snprintf(result->ip, sizeof(result->ip), "%s", ipstr);
     }
     uint8_t packet[102];
     memset(packet, 0xFF, 6);
@@ -1235,6 +1873,9 @@ static bool agentSendWol(const AgentConfig &cfg)
     const int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (fd < 0) {
         ESP_LOGW(TAG, "WAKE_SOCKET_FAILED errno=%d", errno);
+        if (result != nullptr) {
+            result->error = "socket";
+        }
         return false;
     }
     const int one = 1;
@@ -1263,13 +1904,16 @@ static bool agentSendWol(const AgentConfig &cfg)
         }
     }
     close(fd);
+    if (result != nullptr) {
+        result->sent = sent;
+        result->failed = failed;
+        result->error = (sent > 0) ? "" : "send_failed";
+    }
     ESP_LOGI(TAG,
-             "WOL_DONE mac=%02X%02X%02X%02X%02X%02X ip=%u.%u.%u.%u ports=9,7 rounds=3 packets_sent=%d "
+             "WOL_DONE mac=%02X%02X%02X%02X%02X%02X ip=%s ports=9,7 rounds=3 packets_sent=%d "
              "packets_failed=%d",
              cfg.wolMac[0], cfg.wolMac[1], cfg.wolMac[2], cfg.wolMac[3], cfg.wolMac[4], cfg.wolMac[5],
-             static_cast<unsigned>(ipInfo.ip.addr & 0xFF), static_cast<unsigned>((ipInfo.ip.addr >> 8) & 0xFF),
-             static_cast<unsigned>((ipInfo.ip.addr >> 16) & 0xFF),
-             static_cast<unsigned>((ipInfo.ip.addr >> 24) & 0xFF), sent, failed);
+             ipstr, sent, failed);
     return sent > 0;
 }
 
@@ -1294,6 +1938,9 @@ static bool agentSendHidPulse(const AgentConfig &cfg)
 
 // Отдельная задача пробуждения: WOL/HID не блокируют Matter-callback.
 // reason=cmd уважает wol_enabled/hid_enabled; reason=test (TEST WOL/HID) — нет.
+// 0.7.7: запрос с wolAttempt>0 — повтор WOL в pending: только WOL,
+// без HID и без EV|WAKE; если pending уже снят (Off/STATE|ON/таймаут) или
+// wol_enabled=0 — повтор пропускается.
 static void agentWakeTask(void *arg)
 {
     (void)arg;
@@ -1303,18 +1950,65 @@ static void agentWakeTask(void *arg)
             continue;
         }
         AgentConfig cfg;
+        bool pending = false;
+        uint32_t gen = 0;
         {
             esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
             cfg = gAgentCfg;
+            pending = gPcPending;
+            gen = gWakeGeneration;
+        }
+        if (req.wolAttempt > 0) {
+            if (!pending) {
+                ESP_LOGI(TAG, "WOL_RETRY_SKIP attempt=%u reason=not_pending",
+                         static_cast<unsigned>(req.wolAttempt));
+                continue;
+            }
+            if (gen != req.wakeGen) {
+                ESP_LOGI(TAG, "WOL_RETRY_SKIP attempt=%u reason=stale_generation",
+                         static_cast<unsigned>(req.wolAttempt));
+                continue;
+            }
+            if (!cfg.wolEnabled) {
+                ESP_LOGI(TAG, "WOL_RETRY_SKIP attempt=%u reason=wol_disabled",
+                         static_cast<unsigned>(req.wolAttempt));
+                continue;
+            }
+            WolResult wr;
+            const bool retrySent = agentSendWol(cfg, &wr);
+            ESP_LOGI(TAG, "WOL_RETRY attempt=%u sent=%d failed=%d ip=%s err=%s",
+                     static_cast<unsigned>(req.wolAttempt), wr.sent, wr.failed, wr.ip,
+                     wr.error[0] != '\0' ? wr.error : "none");
+            journalAdd(kJEvWol, "sent=%d|failed=%d|retry=1|try=%u|ip=%s%s%s", wr.sent, wr.failed,
+                       static_cast<unsigned>(req.wolAttempt), wr.ip,
+                       wr.error[0] != '\0' ? "|err=" : "", wr.error);
+            (void)retrySent;
+            continue;
         }
         const bool wantWol = req.wol && (req.test || cfg.wolEnabled);
         const bool wantHid = req.hid && (req.test || cfg.hidEnabled);
-        const bool wolSent = wantWol ? agentSendWol(cfg) : false;
+        WolResult wr;
+        memset(&wr, 0, sizeof(wr));
+        snprintf(wr.ip, sizeof(wr.ip), "0.0.0.0");
+        wr.error = "";
+        const bool wolSent = wantWol ? agentSendWol(cfg, &wr) : false;
+        if (wantWol) {
+            // retry=0 — первый WOL (или TEST); повторы идут веткой выше.
+            journalAdd(kJEvWol, "sent=%d|failed=%d|retry=0|ip=%s%s%s%s", wr.sent, wr.failed, wr.ip,
+                       req.test ? "|test=1" : "", wr.error[0] != '\0' ? "|err=" : "", wr.error);
+        }
         const bool hidMounted = agentHidMounted();
         const bool hidSent = wantHid ? agentSendHidPulse(cfg) : false;
+        if (wantHid) {
+            journalAdd(kJEvHid, "sent=%d|mounted=%d|unavail=%d|key=%s|test=%d", hidSent ? 1 : 0,
+                       hidMounted ? 1 : 0, hidMounted ? 0 : 1, agentHidKeyName(cfg.hidKey),
+                       req.test ? 1 : 0);
+        }
         ESP_LOGI(TAG, "WAKE wol=%d hid=%d hid_mounted=%d reason=%s wol_sent=%d hid_sent=%d",
                  wantWol ? 1 : 0, wantHid ? 1 : 0, hidMounted ? 1 : 0, req.test ? "test" : "cmd",
                  wolSent ? 1 : 0, hidSent ? 1 : 0);
+        journalAdd(kJEvWake, "wol=%d|hid=%d|mounted=%d|reason=%s", wolSent ? 1 : 0, hidSent ? 1 : 0,
+                   hidMounted ? 1 : 0, req.test ? "test" : "cmd");
         agentSendEvWake(wolSent, hidSent, hidMounted, req.test);
         if (wolSent || hidSent) {
             led_status_pulse_wake();
@@ -1370,6 +2064,12 @@ static void agentInitRuntime()
     }
     if (xTaskCreate(agentWakeTask, "agent_wake", 6144, nullptr, 4, nullptr) != pdPASS) {
         ESP_LOGE(TAG, "AGENT_WAKE_TASK_CREATE_FAILED");
+    }
+    // 0.7.7: выдача журнала — отдельная задача (стек 3072 из heap),
+    // чтобы темп 1 строка/~20 мс не задерживал WOL/HID и не блокировал Matter.
+    if (xTaskCreate(agentJournalTask, "agent_journal", 3072, nullptr, 3, &gJournalTask) != pdPASS) {
+        gJournalTask = nullptr;
+        ESP_LOGE(TAG, "AGENT_JOURNAL_TASK_CREATE_FAILED");
     }
 }
 
@@ -1517,12 +2217,21 @@ static void agentHandleProtocolLineEx(char *line, AgentLinkSource src)
     // 0.7.0: @A|OTA|… по TCP обрабатывается в agentHandleNetLine (до Ex) через
     // ota_update_submit_line_net; по USB — в handleSerialLine. Сюда OTA-строки не попадают.
     if (strcmp(cmd, "HELLO") == 0) {
+        // 0.7.7: capability журнала — только из HELLO этого подключения.
+        // Агент 0.7.14 шлёт "@A|HELLO|agent=<ver>|journal=1"; старый 0.7.13 поля не
+        // имеет → journal=0, журнал ему не отдаётся.
+        bool journalCap = false;
         for (size_t i = 2; i < fieldCount; ++i) {
             const char *v = agentFieldValue(fields[i], "agent");
             if (v != nullptr) {
                 ESP_LOGI(TAG, "AGENT_HELLO agent=%s", v);
             }
+            const char *j = agentFieldValue(fields[i], "journal");
+            if (j != nullptr) {
+                journalCap = (strcmp(j, "1") == 0);
+            }
         }
+        journalHandleHello(src == AGENT_SRC_USB, journalCap);
         agentSendHello();
         agentSendState();
     } else if (strcmp(cmd, "GET") == 0) {
@@ -1533,6 +2242,38 @@ static void agentHandleProtocolLineEx(char *line, AgentLinkSource src)
                  resetReasonName(gBootResetReason), static_cast<int>(gBootResetReason));
         agentSendHello();
         agentSendState();
+        // 0.7.7: после ACK-таймаута повтор выдачи — по следующему GET
+        // (если агент этого подключения поддерживает журнал; иначе no-op).
+        journalRequestDelivery();
+    } else if (strcmp(cmd, "JOURNAL") == 0) {
+        // 0.7.7: @A|JOURNAL|ACK|last_seq=<n> — подтверждение батча.
+        // ACK без ожидающего батча или с битым last_seq игнорируется (журнал не чистим).
+        if (fieldCount >= 3 && strcmp(fields[2], "ACK") == 0) {
+            bool haveSeq = false;
+            uint32_t seqVal = 0;
+            for (size_t i = 3; i < fieldCount; ++i) {
+                const char *v = agentFieldValue(fields[i], "last_seq");
+                if (v == nullptr) {
+                    continue;
+                }
+                char *end = nullptr;
+                const unsigned long long parsed = strtoull(v, &end, 10);
+                if (end == v || *end != '\0' || parsed > 0xFFFFFFFFULL) {
+                    ESP_LOGW(TAG, "JOURNAL_ACK bad_arg");
+                    return;
+                }
+                seqVal = static_cast<uint32_t>(parsed);
+                haveSeq = true;
+                break;
+            }
+            if (!haveSeq) {
+                ESP_LOGW(TAG, "JOURNAL_ACK bad_arg");
+                return;
+            }
+            journalHandleAck(seqVal);
+        } else {
+            ESP_LOGI(TAG, "JOURNAL_UNKNOWN sub=%s", fieldCount >= 3 ? fields[2] : "-");
+        }
     } else if (strcmp(cmd, "STATE") == 0) {
         if (fieldCount < 3) {
             agentSendErr("STATE", "bad_arg");
@@ -2060,6 +2801,11 @@ static esp_err_t onOffCommandUserCallback(const chip::app::ConcreteCommandPath &
     }
 
     ESP_LOGI(TAG, "ALICE_CMD %s", name);
+    // 0.7.7: команда из приложения — в журнал (в т.ч. повторный On,
+    // который при gPcOn=true штатно игнорируется; ALICE_CMD фиксируется до этого).
+    if (commandPath.mEndpointId == gTvEndpointId) {
+        journalAdd(kJEvAliceCmd, "cmd=%s", name);
+    }
     // Основное устройство (endpoint 1): решение принимается по состоянию ДО
     // команды (gPcOn, его обновит PRE_UPDATE штатного обработчика).
     //   On / Toggle-из-Off: pending + lastOn + WOL/HID (agentHandleControllerOn);
@@ -3414,6 +4160,9 @@ extern "C" void app_main(void)
         gPcOn = false;
         gPcPending = false;
         gLastAgentOnMs = 0;
+        gWakeDeadlineMs = 0;
+        gWakeNextRetryMs = 0;
+        gWakeAttempt = 0;
     }
     (void)agentSetPcState(false);
     agentSendState();

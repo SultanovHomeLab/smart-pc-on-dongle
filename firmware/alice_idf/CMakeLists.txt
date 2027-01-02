@@ -34,8 +34,8 @@ cmake_minimum_required(VERSION 3.16)
 # Версия в Яндексе — «без точек»: major*100+minor*10+patch (0.7.5 -> 75, 0.7.4 -> 74, 0.7.3 -> 73, 0.7.2 -> 72, 0.7.1 -> 71, 0.7.0 -> 70, 0.6.0 -> 60,
 # 0.5.0 -> 50; 0.4.3 -> 43; 1.0.0 -> 100; ведущий ноль числом не показывается;
 # ограничение minor/patch <= 9).
-set(PROJECT_VER "0.7.6")
-set(PROJECT_VER_NUMBER 76)
+set(PROJECT_VER "0.7.7")
+set(PROJECT_VER_NUMBER 77)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 

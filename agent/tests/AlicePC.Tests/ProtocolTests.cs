@@ -142,10 +142,12 @@ public class ProtocolTests
     [Fact]
     public void Out_FormatsExactWireFormat()
     {
-        Assert.Equal("@A|HELLO|agent=0.1.0", ProtocolOut.Hello("0.1.0"));
-        Assert.Equal("@A|HELLO|agent=0.1.0-test-evil", ProtocolOut.Hello("0.1.0 test|evil"));
-        Assert.Equal("@A|HELLO|agent=0.1.0", ProtocolOut.Hello("|0.1.0|"));
-        Assert.Equal("@A|HELLO|agent=0", ProtocolOut.Hello("|||"));
+        // v0.7.14: the HELLO advertises the dongle ring journal (firmware 0.7.7+); older firmware ignores
+        // the extra field. Protocol v2 is otherwise unchanged.
+        Assert.Equal("@A|HELLO|agent=0.1.0|journal=1", ProtocolOut.Hello("0.1.0"));
+        Assert.Equal("@A|HELLO|agent=0.1.0-test-evil|journal=1", ProtocolOut.Hello("0.1.0 test|evil"));
+        Assert.Equal("@A|HELLO|agent=0.1.0|journal=1", ProtocolOut.Hello("|0.1.0|"));
+        Assert.Equal("@A|HELLO|agent=0|journal=1", ProtocolOut.Hello("|||"));
         Assert.Equal(24, ProtocolOut.SanitizeVersion(new string('9', 40)).Length);
         Assert.Equal("@A|GET", ProtocolOut.Get);
         Assert.Equal("@A|STATE|ON", ProtocolOut.State(true));

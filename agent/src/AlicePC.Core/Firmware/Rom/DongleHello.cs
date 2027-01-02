@@ -10,14 +10,15 @@ namespace AlicePC.Firmware.Rom;
 /// </summary>
 public static class DongleHello
 {
-    /// <summary>Sends <c>@A|HELLO|agent=&lt;ver&gt;</c> and returns the first <c>@A|HELLO|...</c> line, or null.</summary>
+    /// <summary>Sends <c>@A|HELLO|agent=&lt;ver&gt;|journal=1</c> (v0.7.14, : journal=1 asks firmware 0.7.7+ for its
+    /// ring journal; older firmware ignores the field) and returns the first <c>@A|HELLO|...</c> line, or null.</summary>
     public static string? TryRead(string port, int timeoutMs = 5000, string agentVersion = "agent", CancellationToken ct = default)
     {
         try
         {
             using var transport = new SerialByteTransport(port);
             transport.Open();
-            transport.Write(Encoding.ASCII.GetBytes($"@A|HELLO|agent={agentVersion}\n"));
+            transport.Write(Encoding.ASCII.GetBytes($"@A|HELLO|agent={agentVersion}|journal=1\n"));
             var buffer = new List<byte>();
             var chunk = new byte[512];
             var deadline = Environment.TickCount64 + timeoutMs;
